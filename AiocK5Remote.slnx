@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AiocK5Remote.Core/AiocK5Remote.Core.csproj" />
+    <Project Path="src/AiocK5Remote.Hardware/AiocK5Remote.Hardware.csproj" />
+    <Project Path="src/AiocK5Remote.Radios.Quansheng.Simulator/AiocK5Remote.Radios.Quansheng.Simulator.csproj" />
+    <Project Path="src/AiocK5Remote.Radios.Quansheng/AiocK5Remote.Radios.Quansheng.csproj" />
+    <Project Path="src/AiocK5Remote.Server/AiocK5Remote.Server.csproj" />
+  </Folder>
+</Solution>

@@ -3,9 +3,9 @@
 
 <#
 .SYNOPSIS
-    Publishes self-contained aioc-web builds for Linux.
+    Publishes self-contained aioc-k5-remote builds for Linux.
 .DESCRIPTION
-    Runs `dotnet publish` of src/AiocWeb.Server (Release, self-contained) for each runtime identifier into
+    Runs `dotnet publish` of src/AiocK5Remote.Server (Release, self-contained) for each runtime identifier into
     artifacts/publish/<rid>. The TypeScript UI is compiled by the build itself (build/TypeScript.targets).
 .PARAMETER Rids
     Runtime identifiers to publish. Default: linux-x64 and linux-arm64.
@@ -21,7 +21,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$project = Join-Path $root 'src/AiocWeb.Server/AiocWeb.Server.csproj'
+$project = Join-Path $root 'src/AiocK5Remote.Server/AiocK5Remote.Server.csproj'
 
 foreach ($rid in $Rids) {
     $out = Join-Path $root "artifacts/publish/$rid"
@@ -31,7 +31,7 @@ foreach ($rid in $Rids) {
         throw "dotnet publish failed for $rid (exit code $LASTEXITCODE)."
     }
 
-    foreach ($required in @('AiocWeb.Server', 'wwwroot/js/app.js', 'wwwroot/js/rx-worklet.js', 'wwwroot/js/tx-worklet.js', 'libSystem.IO.Ports.Native.so')) {
+    foreach ($required in @('AiocK5Remote.Server', 'wwwroot/js/app.js', 'wwwroot/js/rx-worklet.js', 'wwwroot/js/tx-worklet.js', 'libSystem.IO.Ports.Native.so')) {
         if (-not (Test-Path (Join-Path $out $required))) {
             throw "Publish output for $rid is missing $required."
         }

@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (C) 2026 Laurentiu Nitu (YO8CZO)
 #
-# Publishes self-contained aioc-web builds for Linux into artifacts/publish/<rid>.
+# Publishes self-contained aioc-k5-remote builds for Linux into artifacts/publish/<rid>.
 # Usage: deploy/publish.sh [rid ...]   (default: linux-x64 linux-arm64)
 # The TypeScript UI is compiled by the build itself (build/TypeScript.targets).
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-project="$root/src/AiocWeb.Server/AiocWeb.Server.csproj"
+project="$root/src/AiocK5Remote.Server/AiocK5Remote.Server.csproj"
 
 if [ "$#" -eq 0 ]; then
     set -- linux-x64 linux-arm64
@@ -24,7 +24,7 @@ for rid in "$@"; do
     echo "Publishing $rid -> $out"
     dotnet publish "$project" -c Release -r "$rid" --self-contained true -o "$out"
 
-    for required in AiocWeb.Server wwwroot/js/app.js wwwroot/js/rx-worklet.js wwwroot/js/tx-worklet.js libSystem.IO.Ports.Native.so; do
+    for required in AiocK5Remote.Server wwwroot/js/app.js wwwroot/js/rx-worklet.js wwwroot/js/tx-worklet.js libSystem.IO.Ports.Native.so; do
         if [ ! -e "$out/$required" ]; then
             echo "Publish output for $rid is missing $required" >&2
             exit 1

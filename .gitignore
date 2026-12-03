@@ -4,9 +4,9 @@ bin/
 obj/
 artifacts/
 TestResults/
-# Generated browser scripts (tsc output of src/AiocWeb.Server/ClientApp) and Node users' packages
-src/AiocWeb.Server/wwwroot/js/
-src/AiocWeb.Server/ClientApp/node_modules/
+# Generated browser scripts (tsc output of src/AiocK5Remote.Server/ClientApp) and Node users' packages
+src/AiocK5Remote.Server/wwwroot/js/
+src/AiocK5Remote.Server/ClientApp/node_modules/
 
 # IDE and editor files
 .vs/

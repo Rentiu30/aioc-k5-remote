@@ -13,7 +13,7 @@ It needs two things on the radio side:
 - **[AIOC](https://github.com/skuep/AIOC)** (All-In-One-Cable): a small USB adapter that plugs into the UV-K5's Kenwood-style mic/speaker jack. To the computer it is a sound card (radio audio in and out), a serial port (the radio's programming cable) and a settings interface.
 - **[QuanshengDock firmware 0.32.21q](https://github.com/nicsure/quansheng-dock-fw)** on the radio. This firmware streams the radio's screen over the cable and accepts remote key presses, which is what makes remote operation possible.
 
-aioc-k5-remote runs on a Linux machine with the AIOC plugged into USB: a Raspberry Pi, a mini PC, or a container on Proxmox. You reach it at `https://<host>:8443/`. On the host it installs as the `aioc-web` service.
+aioc-k5-remote runs on a Linux machine with the AIOC plugged into USB: a Raspberry Pi, a mini PC, or a container on Proxmox. You reach it at `https://<host>:8443/`. On the host it runs as the `aioc-k5-remote` service.
 
 ```
  UV-K5 (QuanshengDock fw) ──jack── AIOC ──USB── Linux host (aioc-k5-remote) ──HTTPS── browser
@@ -116,21 +116,21 @@ On a Debian or Ubuntu host. For a Proxmox container, first pass the AIOC through
 
    ```sh
    apt install --no-install-recommends libicu76 libasound2t64 ca-certificates
-   adduser --system --group --no-create-home --home /var/lib/aioc-web aioc-web
-   usermod -aG dialout,audio aioc-web
-   install -d -m 0755 /opt/aioc-web && cp -r linux-x64/. /opt/aioc-web/ && chmod 0755 /opt/aioc-web/AiocWeb.Server
-   install -d -m 0750 -o root -g aioc-web /etc/aioc-web
-   install -m 0640 -o root -g aioc-web deploy/config/aioc-web.json /etc/aioc-web/aioc-web.json
-   install -d -m 0700 -o aioc-web -g aioc-web /var/lib/aioc-web
-   install -m 0644 deploy/systemd/aioc-web.service /etc/systemd/system/
+   adduser --system --group --no-create-home --home /var/lib/aioc-k5-remote aioc-k5-remote
+   usermod -aG dialout,audio aioc-k5-remote
+   install -d -m 0755 /opt/aioc-k5-remote && cp -r linux-x64/. /opt/aioc-k5-remote/ && chmod 0755 /opt/aioc-k5-remote/AiocK5Remote.Server
+   install -d -m 0750 -o root -g aioc-k5-remote /etc/aioc-k5-remote
+   install -m 0640 -o root -g aioc-k5-remote deploy/config/aioc-k5-remote.json /etc/aioc-k5-remote/aioc-k5-remote.json
+   install -d -m 0700 -o aioc-k5-remote -g aioc-k5-remote /var/lib/aioc-k5-remote
+   install -m 0644 deploy/systemd/aioc-k5-remote.service /etc/systemd/system/
    systemctl daemon-reload
    ```
 
 3. Set the password and start it:
 
    ```sh
-   runuser -u aioc-web -- env AIOCWEB_CONFIG=/etc/aioc-web/aioc-web.json /opt/aioc-web/AiocWeb.Server set-password
-   systemctl enable --now aioc-web
+   runuser -u aioc-k5-remote -- env AIOCK5REMOTE_CONFIG=/etc/aioc-k5-remote/aioc-k5-remote.json /opt/aioc-k5-remote/AiocK5Remote.Server set-password
+   systemctl enable --now aioc-k5-remote
    ```
 
 4. Open `https://<host>:8443/`, accept the self-signed certificate and log in as `operator`.
@@ -142,8 +142,8 @@ On a Debian or Ubuntu host. For a Proxmox container, first pass the AIOC through
 The development mode uses a built-in radio simulator and a test tone:
 
 ```sh
-dotnet run --project src/AiocWeb.Server -- set-password
-dotnet run --project src/AiocWeb.Server
+dotnet run --project src/AiocK5Remote.Server -- set-password
+dotnet run --project src/AiocK5Remote.Server
 ```
 
 Then open `https://localhost:5443/`.
@@ -151,7 +151,7 @@ Then open `https://localhost:5443/`.
 ## Building from source
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0); `dotnet build` builds everything (warnings are errors).
-- No Node.js needed: the TypeScript UI in `src/AiocWeb.Server/ClientApp` is compiled during `dotnet build`. The first build downloads the pinned TypeScript 7.0.2 compiler from registry.npmjs.org and checks its SHA-512; for offline builds pass `-p:TscPath=<path to tsc>`.
+- No Node.js needed: the TypeScript UI in `src/AiocK5Remote.Server/ClientApp` is compiled during `dotnet build`. The first build downloads the pinned TypeScript 7.0.2 compiler from registry.npmjs.org and checks its SHA-512; for offline builds pass `-p:TscPath=<path to tsc>`.
 - `sh deploy/publish.sh` (or `pwsh deploy/publish.ps1`) produces the self-contained Linux packages.
 
 ## Feedback

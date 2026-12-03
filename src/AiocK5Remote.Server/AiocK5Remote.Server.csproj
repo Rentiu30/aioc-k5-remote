@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!--
+    The aioc-k5-remote server: HTTPS, single-operator login, the radio driver (serial or simulator), receive audio and the
+    browser WebSockets. The simulator backs Radio:Transport=simulator for development and tests; it has no RF path.
+    The browser UI (ClientApp, TypeScript) is compiled into wwwroot/js by build/TypeScript.targets.
+  -->
+  <Import Project="..\..\build\TypeScript.targets" />
+  <ItemGroup>
+    <ProjectReference Include="..\AiocK5Remote.Core\AiocK5Remote.Core.csproj" />
+    <ProjectReference Include="..\AiocK5Remote.Hardware\AiocK5Remote.Hardware.csproj" />
+    <ProjectReference Include="..\AiocK5Remote.Radios.Quansheng\AiocK5Remote.Radios.Quansheng.csproj" />
+    <ProjectReference Include="..\AiocK5Remote.Radios.Quansheng.Simulator\AiocK5Remote.Radios.Quansheng.Simulator.csproj" />
+  </ItemGroup>
+</Project>

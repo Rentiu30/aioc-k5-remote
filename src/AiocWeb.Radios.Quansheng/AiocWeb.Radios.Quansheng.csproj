@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <ProjectReference Include="..\AiocWeb.Core\AiocWeb.Core.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <InternalsVisibleTo Include="AiocWeb.Radios.Quansheng.Simulator" />
-  </ItemGroup>
-</Project>

@@ -1,9 +1,0 @@
-<Solution>
-  <Folder Name="/src/">
-    <Project Path="src/AiocWeb.Core/AiocWeb.Core.csproj" />
-    <Project Path="src/AiocWeb.Hardware/AiocWeb.Hardware.csproj" />
-    <Project Path="src/AiocWeb.Radios.Quansheng.Simulator/AiocWeb.Radios.Quansheng.Simulator.csproj" />
-    <Project Path="src/AiocWeb.Radios.Quansheng/AiocWeb.Radios.Quansheng.csproj" />
-    <Project Path="src/AiocWeb.Server/AiocWeb.Server.csproj" />
-  </Folder>
-</Solution>

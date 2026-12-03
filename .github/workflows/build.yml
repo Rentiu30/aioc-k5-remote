@@ -36,7 +36,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Publish self-contained server
-        run: dotnet publish src/AiocWeb.Server/AiocWeb.Server.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o pkg/${{ matrix.rid }}
+        run: dotnet publish src/AiocK5Remote.Server/AiocK5Remote.Server.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o pkg/${{ matrix.rid }}
       - name: Create the archive
         id: archive
         shell: bash
@@ -47,7 +47,7 @@ jobs:
           name="aioc-k5-remote-${version}-${{ matrix.rid }}"
           cp -r deploy pkg/deploy
           cp LICENSE NOTICE README.md pkg/
-          chmod 0755 "pkg/${{ matrix.rid }}/AiocWeb.Server"
+          chmod 0755 "pkg/${{ matrix.rid }}/AiocK5Remote.Server"
           tar -czf "${name}.tar.gz" -C pkg .
           sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256"
           echo "name=${name}" >> "$GITHUB_OUTPUT"

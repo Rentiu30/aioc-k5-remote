@@ -1,16 +1,16 @@
-aioc-web
+aioc-k5-remote
 Copyright (C) 2026 Laurentiu Nitu (YO8CZO)
 
-aioc-web is free software, licensed under the GNU General Public License,
+aioc-k5-remote is free software, licensed under the GNU General Public License,
 version 2 only (GPL-2.0-only). See the LICENSE file for the full text.
 
-aioc-web is an independent project. It is not affiliated with or endorsed
+aioc-k5-remote is an independent project. It is not affiliated with or endorsed
 by Quansheng or by any of the projects listed below.
 
 Third-party code
 ----------------
 
-aioc-web contains code derived from the following projects. Files that
+aioc-k5-remote contains code derived from the following projects. Files that
 contain such code say so in their header.
 
   QuanshengDock by nicsure, GPL-2.0

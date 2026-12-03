@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\AiocK5Remote.Radios.Quansheng\AiocK5Remote.Radios.Quansheng.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Laurentiu Nitu (YO8CZO)
+#
+# systemd unit for aioc-k5-remote. See docs/deploy.md. TX is off unless Tx.Enabled=true in aioc-k5-remote.json.
+# Install: /etc/systemd/system/aioc-k5-remote.service, then `systemctl daemon-reload`.
+
+[Unit]
+Description=aioc-k5-remote - browser interface for an AIOC-connected radio
+Documentation=https://github.com/Rentiu30/aioc-k5-remote
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aioc-k5-remote
+Group=aioc-k5-remote
+# dialout: /dev/ttyACM0 (AIOC serial, radio UART) and /dev/hidrawN of the AIOC (AIOC settings page; needs a udev rule
+# or container passthrough giving group dialout read/write); audio: /dev/snd/* (AIOC sound card, capture and playback).
+SupplementaryGroups=dialout audio
+
+WorkingDirectory=/opt/aioc-k5-remote
+ExecStart=/opt/aioc-k5-remote/AiocK5Remote.Server
+Environment=AIOCK5REMOTE_CONFIG=/etc/aioc-k5-remote/aioc-k5-remote.json
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=DOTNET_NOLOGO=1
+
+# /var/lib/aioc-k5-remote: TLS certificate, data-protection keys, users.json, sessions.json, TX audit log.
+StateDirectory=aioc-k5-remote
+StateDirectoryMode=0700
+# /etc/aioc-k5-remote: aioc-k5-remote.json.
+ConfigurationDirectory=aioc-k5-remote
+
+Restart=always
+RestartSec=2
+
+# Hardening. PrivateDevices is deliberately NOT set: the service needs the tty, hidraw and snd devices.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/aioc-k5-remote
+
+[Install]
+WantedBy=multi-user.target
