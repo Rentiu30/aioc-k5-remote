@@ -1,6 +1,6 @@
 # aioc-k5-remote
 
-**Operate a Quansheng UV-K5 from your web browser, through an AIOC cable.**
+**Operate a Quansheng UV-K5 from your web browser, through an AIOC USB interface.**
 
 > aioc-k5-remote is an independent project. It is not affiliated with, endorsed by or connected to Quansheng, QuanshengDock / nicsure, or the AIOC project. Their names are used only to describe compatible hardware and firmware.
 
@@ -11,7 +11,7 @@ aioc-k5-remote is a small server that sits next to your radio and turns it into 
 It needs two things on the radio side:
 
 - **[AIOC](https://github.com/skuep/AIOC)** (All-In-One-Cable): a small USB adapter that plugs into the UV-K5's Kenwood-style mic/speaker jack. To the computer it is a sound card (radio audio in and out), a serial port (the radio's programming cable) and a settings interface.
-- **[QuanshengDock firmware 0.32.21q](https://github.com/nicsure/quansheng-dock-fw)** on the radio. This firmware streams the radio's screen over the cable and accepts remote key presses, which is what makes remote operation possible.
+- **[QuanshengDock firmware 0.32.21q](https://github.com/nicsure/quansheng-dock-fw)** on the radio. This firmware streams the radio's screen over its programming port and accepts remote key presses, which is what makes remote operation possible.
 
 aioc-k5-remote runs on a Linux machine with the AIOC plugged into USB: a Raspberry Pi, a mini PC, or a container on Proxmox. You reach it at `https://<host>:8443/`. On the host it runs as the `aioc-k5-remote` service.
 
@@ -42,7 +42,7 @@ aioc-k5-remote runs on a Linux machine with the AIOC plugged into USB: a Raspber
 
 ![Scan activity log](docs/screenshots/aioc-k5-remote-6.png)
 
-**AIOC**: the cable's own settings.
+**AIOC**: the AIOC's own settings.
 
 ![AIOC settings](docs/screenshots/aioc-k5-remote-5.png)
 
