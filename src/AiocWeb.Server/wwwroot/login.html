@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- Copyright (C) 2026 Laurentiu Nitu (YO8CZO) -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>aioc-web - Log in</title>
+  <link rel="stylesheet" href="/css/app.css">
+  <script type="module" src="/js/login.js"></script>
+</head>
+<body class="login-page">
+  <main class="login-card" aria-labelledby="login-title">
+    <h1 id="login-title">aioc-web</h1>
+    <p class="login-subtitle">Remote radio console</p>
+    <form id="login-form" method="post" action="/api/login" novalidate>
+      <div class="field">
+        <label for="username">User name</label>
+        <input id="username" name="username" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <button id="login-submit" type="submit">Log in</button>
+      <p id="login-error" class="form-error" role="alert" aria-live="assertive"></p>
+    </form>
+  </main>
+</body>
+</html>

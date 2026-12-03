@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Laurentiu Nitu (YO8CZO)
+
+using AiocWeb.Core.Mirror;
+using AiocWeb.Core.Radios;
+using AiocWeb.Radios.Quansheng.Eeprom;
+using AiocWeb.Server.Radio;
+
+namespace AiocWeb.Server.Memory;
+
+/// <summary>
+/// Records receive activity from the mirrored display: an entry opens when the status bar's RX flag rises and closes
+/// when it falls, when the frequency or label changes while receiving (a scan moved on), or when the link is lost. Each
+/// entry has the start time, the frequency, the label on the active VFO row, the matching memory channel, whether the
+/// radio showed a scan indicator, and the peak S-level. The newest <see cref="Capacity"/> entries are kept in memory.
+/// </summary>
+/// <remarks>Built only from what the radio displays; it sends nothing to the radio.</remarks>
+internal sealed class ScanActivityLog : IDisposable
+{
+    /// <summary>The number of entries kept.</summary>
+    public const int Capacity = 2000;
+
+    private readonly IDisplayMirror? _mirror;
+    private readonly Func<long?> _frequency;
+    private readonly Func<string?> _label;
+    private readonly Func<long?, string?, QuanshengChannel?> _match;
+    private readonly TimeProvider _time;
+    private readonly Lock _gate = new();
+    private readonly LinkedList<Entry> _entries = new();
+    private Entry? _open;
+
+    /// <summary>Create the log for the server's radio.</summary>
+    /// <param name="radio">The radio host (display mirror, frequency, label).</param>
+    /// <param name="memory">The memory service (channel names).</param>
+    /// <param name="time">Clock.</param>
+    public ScanActivityLog(RadioHost radio, RadioMemoryService memory, TimeProvider time)
+        : this(
+            radio?.Mirror,
+            () => radio!.FrequencySource?.TxFrequencyHz,
+            () => radio!.QuanshengDriver?.ActiveDisplayLabel,
+            (hz, label) => memory!.MatchChannel(hz, label),
+            time)
+    {
+        ArgumentNullException.ThrowIfNull(radio);
+        ArgumentNullException.ThrowIfNull(memory);
+    }
+
+    /// <summary>Create the log from explicit sources (tests).</summary>
+    /// <param name="mirror">The display mirror, or <see langword="null"/> without a radio.</param>
+    /// <param name="frequency">The displayed frequency of the active VFO.</param>
+    /// <param name="label">The label on the active VFO row.</param>
+    /// <param name="match">Finds the memory channel for a frequency and label.</param>
+    /// <param name="time">Clock.</param>
+    internal ScanActivityLog(IDisplayMirror? mirror, Func<long?> frequency, Func<string?> label, Func<long?, string?, QuanshengChannel?> match, TimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(frequency);
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(match);
+        ArgumentNullException.ThrowIfNull(time);
+        _mirror = mirror;
+        _frequency = frequency;
+        _label = label;
+        _match = match;
+        _time = time;
+        if (_mirror is not null)
+        {
+            _mirror.StateChanged += OnStateChanged;
+        }
+    }
+
+    /// <summary>List the entries, newest first (an entry still receiving has no end).</summary>
+    /// <returns>The entries.</returns>
+    public IReadOnlyList<ScanLogEntryDto> Entries()
+    {
+        var now = _time.GetUtcNow();
+        lock (_gate)
+        {
+            return [.. _entries.Reverse().Select(e => e.ToDto(now))];
+        }
+    }
+
+    /// <summary>Forget every entry (an entry still receiving continues as a new one).</summary>
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _entries.Clear();
+            if (_open is not null)
+            {
+                _open.Start = _time.GetUtcNow();
+                _entries.AddLast(_open);
+            }
+        }
+    }
+
+    /// <summary>Read the mirror state now (also called on every state change).</summary>
+    internal void Observe()
+    {
+        if (_mirror is null)
+        {
+            return;
+        }
+
+        var state = _mirror.CurrentState;
+        var now = _time.GetUtcNow();
+        bool linked = state.Connection == RadioConnectionState.Connected && state.UiStreamActive;
+        bool receiving = linked && state.Status?.Receiving == true;
+        long? frequency = receiving ? _frequency() : null;
+        string? label = receiving ? _label() : null;
+        bool scanning = state.Status?.Indicators.Any(i => i.StartsWith("scan:", StringComparison.Ordinal)) == true;
+        var signal = state.Signal;
+        lock (_gate)
+        {
+            if (_open is not null && (!receiving || _open.FrequencyHz != frequency || !string.Equals(_open.Label, label, StringComparison.Ordinal)))
+            {
+                _open.End = now;
+                _open = null;
+            }
+
+            if (!receiving)
+            {
+                return;
+            }
+
+            if (_open is null)
+            {
+                var channel = _match(frequency, label);
+                _open = new Entry(now, frequency, label, channel);
+                _entries.AddLast(_open);
+                while (_entries.Count > Capacity)
+                {
+                    _entries.RemoveFirst();
+                }
+            }
+
+            _open.Scanning |= scanning;
+            if (signal is not null && (signal.Level > _open.PeakLevel || (signal.Level == _open.PeakLevel && signal.OverS9 > _open.PeakOverS9)))
+            {
+                _open.PeakLevel = signal.Level;
+                _open.PeakOverS9 = signal.OverS9;
+            }
+        }
+    }
+
+    /// <summary>Stop observing the mirror.</summary>
+    public void Dispose()
+    {
+        if (_mirror is not null)
+        {
+            _mirror.StateChanged -= OnStateChanged;
+        }
+    }
+
+    private void OnStateChanged(object? sender, EventArgs e) => Observe();
+
+    private sealed class Entry(DateTimeOffset start, long? frequencyHz, string? label, QuanshengChannel? channel)
+    {
+        public DateTimeOffset Start { get; set; } = start;
+
+        public DateTimeOffset? End { get; set; }
+
+        public long? FrequencyHz { get; } = frequencyHz;
+
+        public string? Label { get; } = label;
+
+        public QuanshengChannel? Channel { get; } = channel;
+
+        public bool Scanning { get; set; }
+
+        public int PeakLevel { get; set; }
+
+        public int PeakOverS9 { get; set; }
+
+        public ScanLogEntryDto ToDto(DateTimeOffset now) => new(
+            Start,
+            End,
+            Math.Max(0, ((End ?? now) - Start).TotalSeconds),
+            FrequencyHz ?? (Channel is { } ch ? ch.RxFrequency10Hz * 10L : null),
+            Label,
+            Channel is { } c ? c.Number + 1 : null,
+            Channel?.Name is { Length: > 0 } name ? name : null,
+            Scanning,
+            PeakLevel,
+            PeakOverS9);
+    }
+}

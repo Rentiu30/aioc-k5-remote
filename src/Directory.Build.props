@@ -1,0 +1,11 @@
+<Project>
+
+  <!-- MSBuild stops at the first Directory.Build.props it finds, so pull in the repository-wide settings. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <!-- Public API of production code must carry XML doc comments (CS1591 is an error). -->
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+</Project>

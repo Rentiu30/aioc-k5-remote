@@ -1,0 +1,76 @@
+# Public repository: build on every push and pull request; publish a release for a v* tag.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet build -c Release
+
+  package:
+    name: Package (${{ matrix.rid }})
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [linux-x64, linux-arm64]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish self-contained server
+        run: dotnet publish src/AiocWeb.Server/AiocWeb.Server.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o pkg/${{ matrix.rid }}
+      - name: Create the archive
+        id: archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME}"
+          [[ "${GITHUB_REF_TYPE}" == "tag" ]] || version="dev-${GITHUB_SHA::7}"
+          name="aioc-k5-remote-${version}-${{ matrix.rid }}"
+          cp -r deploy pkg/deploy
+          cp LICENSE NOTICE README.md pkg/
+          chmod 0755 "pkg/${{ matrix.rid }}/AiocWeb.Server"
+          tar -czf "${name}.tar.gz" -C pkg .
+          sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256"
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.archive.outputs.name }}
+          path: |
+            ${{ steps.archive.outputs.name }}.tar.gz
+            ${{ steps.archive.outputs.name }}.tar.gz.sha256
+
+  release:
+    name: Release
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" --title "aioc-k5-remote ${GITHUB_REF_NAME}" --generate-notes

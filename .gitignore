@@ -1,0 +1,21 @@
+
+# Build outputs
+bin/
+obj/
+artifacts/
+TestResults/
+# Generated browser scripts (tsc output of src/AiocWeb.Server/ClientApp) and Node users' packages
+src/AiocWeb.Server/wwwroot/js/
+src/AiocWeb.Server/ClientApp/node_modules/
+
+# IDE and editor files
+.vs/
+.idea/
+*.user
+*.swp
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key

@@ -1,0 +1,13 @@
+<Project>
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <!-- Runtime dependency of the hardware library (src/AiocWeb.Hardware); MIT licensed. -->
+  <ItemGroup>
+    <PackageVersion Include="System.IO.Ports" Version="10.0.15" />
+  </ItemGroup>
+
+
+</Project>

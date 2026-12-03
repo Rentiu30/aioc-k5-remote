@@ -1,0 +1,129 @@
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- Copyright (C) 2026 Laurentiu Nitu (YO8CZO) -->
+<Project>
+  <!--
+    Compiles the browser UI (ClientApp/src/*.ts) into wwwroot/js without Node.
+
+    AiocAcquireTsc downloads the native TypeScript compiler for the build host from the npm registry
+    (@typescript/typescript-<rid>, Apache-2.0, a build-time tool only: nothing from it is shipped), verifies the
+    tarball against the pinned SHA-512 npm integrity, and extracts it into artifacts/tools/typescript/<version>/<rid>/.
+    AiocCompileTypeScript runs it on ClientApp/tsconfig.json; a type error fails the build.
+
+    Offline builds: pass -p:TscPath=<path to a tsc 7.0.2 executable> to skip the download.
+  -->
+  <PropertyGroup>
+    <AiocTypeScriptVersion>7.0.2</AiocTypeScriptVersion>
+    <AiocRepoRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</AiocRepoRoot>
+    <AiocClientAppDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', 'ClientApp'))</AiocClientAppDir>
+    <AiocTsConfig>$(AiocClientAppDir)tsconfig.json</AiocTsConfig>
+    <AiocTsOutDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', 'wwwroot', 'js'))</AiocTsOutDir>
+
+    <!-- The build host (not the publish target): the compiler only runs here. -->
+    <_AiocTscHostOs Condition="$([MSBuild]::IsOSPlatform('Windows'))">win32</_AiocTscHostOs>
+    <_AiocTscHostOs Condition="$([MSBuild]::IsOSPlatform('Linux'))">linux</_AiocTscHostOs>
+    <_AiocTscHostOs Condition="$([MSBuild]::IsOSPlatform('OSX'))">darwin</_AiocTscHostOs>
+    <_AiocTscHostArch>$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)</_AiocTscHostArch>
+    <AiocTscHostRid Condition="'$(AiocTscHostRid)' == ''">$(_AiocTscHostOs)-$(_AiocTscHostArch.ToLowerInvariant())</AiocTscHostRid>
+
+    <!-- npm dist.integrity of @typescript/typescript-<rid>@7.0.2 (registry.npmjs.org). -->
+    <AiocTscIntegrity_win32-x64>sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g==</AiocTscIntegrity_win32-x64>
+    <AiocTscIntegrity_win32-arm64>sha512-Gyl1Vy6OsWesLzmq+EP0Fb7b4Nid5232AvcA2SFcdYreldpNtYFFofPjnt62y9hQy7VTaZp65ICJjuAQRaVcIQ==</AiocTscIntegrity_win32-arm64>
+    <AiocTscIntegrity_linux-x64>sha512-EYdf2cNg7rgCWJnxCdJ+F3V39O8ihb37eHAu1LK8oAFizgTQbPOK7zHHXbPt8rX24COqODXeI3sIf0fCXG7H/A==</AiocTscIntegrity_linux-x64>
+    <AiocTscIntegrity_linux-arm64>sha512-Qh4eU4/y3yDjnfjjyPYihMj5/ODIlmt+Bzu17OI+fiSRDW57QmU5SiN63exPRNJPKUzcc1INa1NXdrJ+MqHjUQ==</AiocTscIntegrity_linux-arm64>
+    <AiocTscIntegrity_darwin-x64>sha512-SZ9xZInqApNlNGc9s0W1VSsktYSOe9cFqNOIqmN1Gs8SmkjKZYFt017G4VwPxASInODuAdbTW7sXiFUf893RgA==</AiocTscIntegrity_darwin-x64>
+    <AiocTscIntegrity_darwin-arm64>sha512-gowzar9MwS/aRWp6f3a4KUqzRjAZjOsmGNCM6LcTgXum+dBfgsBVMN+AgvOCCbguXyick6LJhpBszxMebJ8syA==</AiocTscIntegrity_darwin-arm64>
+    <AiocTscIntegrity Condition="'$(AiocTscIntegrity)' == '' And '$(AiocTscHostRid)' == 'win32-x64'">$(AiocTscIntegrity_win32-x64)</AiocTscIntegrity>
+    <AiocTscIntegrity Condition="'$(AiocTscIntegrity)' == '' And '$(AiocTscHostRid)' == 'win32-arm64'">$(AiocTscIntegrity_win32-arm64)</AiocTscIntegrity>
+    <AiocTscIntegrity Condition="'$(AiocTscIntegrity)' == '' And '$(AiocTscHostRid)' == 'linux-x64'">$(AiocTscIntegrity_linux-x64)</AiocTscIntegrity>
+    <AiocTscIntegrity Condition="'$(AiocTscIntegrity)' == '' And '$(AiocTscHostRid)' == 'linux-arm64'">$(AiocTscIntegrity_linux-arm64)</AiocTscIntegrity>
+    <AiocTscIntegrity Condition="'$(AiocTscIntegrity)' == '' And '$(AiocTscHostRid)' == 'darwin-x64'">$(AiocTscIntegrity_darwin-x64)</AiocTscIntegrity>
+    <AiocTscIntegrity Condition="'$(AiocTscIntegrity)' == '' And '$(AiocTscHostRid)' == 'darwin-arm64'">$(AiocTscIntegrity_darwin-arm64)</AiocTscIntegrity>
+
+    <AiocTscToolDir>$([MSBuild]::NormalizeDirectory('$(AiocRepoRoot)', 'artifacts', 'tools', 'typescript', '$(AiocTypeScriptVersion)', '$(AiocTscHostRid)'))</AiocTscToolDir>
+    <AiocTscTarballName>typescript-$(AiocTscHostRid)-$(AiocTypeScriptVersion).tgz</AiocTscTarballName>
+    <AiocTscUrl>https://registry.npmjs.org/@typescript/typescript-$(AiocTscHostRid)/-/$(AiocTscTarballName)</AiocTscUrl>
+    <_AiocTscMarker>$(AiocTscToolDir)extracted.marker</_AiocTscMarker>
+    <_AiocTscExeName Condition="'$(_AiocTscHostOs)' == 'win32'">tsc.exe</_AiocTscExeName>
+    <_AiocTscExeName Condition="'$(_AiocTscHostOs)' != 'win32'">tsc</_AiocTscExeName>
+    <!-- Windows 10+ ships bsdtar here; Git for Windows' tar would read "D:" as a remote host. -->
+    <_AiocTar Condition="'$(_AiocTscHostOs)' == 'win32'">$(SystemRoot)\System32\tar.exe</_AiocTar>
+    <_AiocTar Condition="'$(_AiocTscHostOs)' != 'win32'">tar</_AiocTar>
+    <!--
+      IntermediateOutputPath is still empty here (it is set by the SDK targets imported after the project body), so
+      the stamp goes to BaseIntermediateOutputPath (obj/, set by Sdk.props). wwwroot/js is shared by every
+      configuration and RID, so one stamp per project is correct.
+    -->
+    <_AiocTsStamp>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'aioc-tsc.stamp'))</_AiocTsStamp>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AiocTsSource Include="$(AiocClientAppDir)src\**\*.ts" />
+    <!-- tsconfig.json and package.json are build inputs, not web content. -->
+    <Content Remove="ClientApp\**" />
+    <None Remove="ClientApp\node_modules\**" />
+  </ItemGroup>
+
+  <Target Name="AiocAcquireTsc" Condition="'$(TscPath)' == '' And '$(DesignTimeBuild)' != 'true'">
+    <!-- No unverified fallback: an unknown build host needs an explicit TscPath. -->
+    <Error Condition="'$(AiocTscIntegrity)' == '' Or !$(AiocTscIntegrity.StartsWith('sha512-'))"
+           Text="No pinned SHA-512 integrity for the TypeScript $(AiocTypeScriptVersion) compiler on build host '$(AiocTscHostRid)'. Pass -p:TscPath=&lt;path to tsc&gt;." />
+
+    <DownloadFile Condition="!Exists('$(_AiocTscMarker)')"
+                  SourceUrl="$(AiocTscUrl)"
+                  DestinationFolder="$(AiocTscToolDir)"
+                  DestinationFileName="$(AiocTscTarballName)"
+                  Retries="2" />
+    <GetFileHash Condition="!Exists('$(_AiocTscMarker)')"
+                 Files="$(AiocTscToolDir)$(AiocTscTarballName)"
+                 Algorithm="SHA512"
+                 HashEncoding="base64">
+      <Output TaskParameter="Hash" PropertyName="_AiocTscHash" />
+    </GetFileHash>
+    <PropertyGroup Condition="!Exists('$(_AiocTscMarker)')">
+      <_AiocTscIntegrityOk Condition="'sha512-$(_AiocTscHash)' == '$(AiocTscIntegrity)'">true</_AiocTscIntegrityOk>
+    </PropertyGroup>
+    <Delete Condition="!Exists('$(_AiocTscMarker)') And '$(_AiocTscIntegrityOk)' != 'true'"
+            Files="$(AiocTscToolDir)$(AiocTscTarballName)" />
+    <Error Condition="!Exists('$(_AiocTscMarker)') And '$(_AiocTscIntegrityOk)' != 'true'"
+           Text="Integrity check failed for $(AiocTscUrl): expected $(AiocTscIntegrity), got sha512-$(_AiocTscHash). The download was deleted." />
+
+    <RemoveDir Condition="!Exists('$(_AiocTscMarker)')" Directories="$(AiocTscToolDir)package" />
+    <Exec Condition="!Exists('$(_AiocTscMarker)')"
+          Command="&quot;$(_AiocTar)&quot; -xzf &quot;$(AiocTscTarballName)&quot;"
+          WorkingDirectory="$(AiocTscToolDir)" />
+
+    <ItemGroup>
+      <_AiocTscCandidate Include="$(AiocTscToolDir)package\**\$(_AiocTscExeName)" />
+    </ItemGroup>
+    <Error Condition="'@(_AiocTscCandidate->Count())' != '1'"
+           Text="Expected exactly one $(_AiocTscExeName) in $(AiocTscToolDir)package, found: @(_AiocTscCandidate)" />
+    <PropertyGroup>
+      <_AiocTsc>@(_AiocTscCandidate->'%(FullPath)')</_AiocTsc>
+    </PropertyGroup>
+    <Exec Condition="'$(_AiocTscHostOs)' != 'win32' And !Exists('$(_AiocTscMarker)')" Command="chmod +x &quot;$(_AiocTsc)&quot;" />
+    <Touch Condition="!Exists('$(_AiocTscMarker)')" Files="$(_AiocTscMarker)" AlwaysCreate="true" />
+  </Target>
+
+  <Target Name="AiocCompileTypeScript"
+          BeforeTargets="BeforeBuild"
+          DependsOnTargets="AiocAcquireTsc"
+          Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="@(AiocTsSource);$(AiocTsConfig)"
+          Outputs="$(_AiocTsStamp);$(AiocTsOutDir)app.js">
+    <PropertyGroup>
+      <_AiocTsc Condition="'$(TscPath)' != ''">$(TscPath)</_AiocTsc>
+    </PropertyGroup>
+    <!-- No IgnoreExitCode: tsc prints "file(l,c): error TSnnnn" (pretty: false), which fails the build. -->
+    <Exec Command="&quot;$(_AiocTsc)&quot; -p &quot;$(AiocTsConfig)&quot;" WorkingDirectory="$(AiocClientAppDir)" />
+    <Touch Files="$(_AiocTsStamp)" AlwaysCreate="true" />
+  </Target>
+
+  <!-- On a clean tree the scripts did not exist when the SDK globbed wwwroot, so add the ones it missed. -->
+  <Target Name="AiocIncludeCompiledScripts" AfterTargets="AiocCompileTypeScript" Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_AiocCompiledScript Include="wwwroot\js\**\*.js;wwwroot\js\**\*.js.map" />
+      <_AiocCompiledScript Remove="@(Content)" />
+      <Content Include="@(_AiocCompiledScript)" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Files that run on Linux must keep LF line endings in every checkout (core.autocrlf=true on Windows would add CR).
+*.sh text eol=lf
+*.service text eol=lf

@@ -1,0 +1,726 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Copyright (C) 2026 Laurentiu Nitu (YO8CZO) */
+
+/* Flat dark operator-console theme for the console and login pages. */
+
+:root {
+  color-scheme: dark;
+  --bg: #121514;
+  --panel: #1a1f1e;
+  --line: #2c3533;
+  --text: #dde5e2;
+  --dim: #85918d;
+  --accent: #3fc1b0;
+  --ok: #9bd65a;
+  --tx: #f0554a;
+  --info: #b48cff;
+  --inset: #0e1211;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "DejaVu Sans", sans-serif;
+  --radius: 3px;
+  font-family: var(--sans);
+  accent-color: var(--accent);
+}
+
+/* ---- Base ------------------------------------------------------------------------------------------------- */
+
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.4;
+}
+
+h1, h2, h3, p { margin: 0; }
+
+button, input, select { font: inherit; color: inherit; }
+
+button {
+  min-height: 2.25rem;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) { border-color: var(--accent); }
+
+button.secondary { background: transparent; }
+
+button:disabled { cursor: not-allowed; opacity: 0.5; }
+
+#login-submit, #aioc-confirm-ok {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+input[type="text"], input[type="password"], input[type="search"], input[type="number"], select {
+  min-height: 2.25rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--inset);
+  color: var(--text);
+}
+
+input[type="range"] { accent-color: var(--accent); }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::selection { background: var(--accent); color: var(--bg); }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.help, .tx-reason { color: var(--dim); font-size: 0.85rem; }
+
+.switch, .check { display: flex; gap: 0.5rem; align-items: center; }
+.switch { font-weight: 600; }
+
+/* ---- Login page --------------------------------------------------------------------------------------------- */
+
+.login-page {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 1rem;
+}
+
+.login-card {
+  width: min(24rem, 100%);
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.login-card h1 { font-family: var(--mono); font-size: 1.3rem; letter-spacing: 0.04em; }
+
+.login-subtitle { margin: 0.25rem 0 1.25rem; color: var(--dim); }
+
+.field { display: grid; gap: 0.25rem; margin-bottom: 1rem; }
+
+.field input { min-height: 2.75rem; }
+
+#login-submit { width: 100%; min-height: 2.75rem; }
+
+.form-error { min-height: 1.4em; margin-top: 0.75rem; color: var(--tx); }
+
+/* ---- Console page: top bar ----------------------------------------------------------------------------------- */
+
+.app-page { display: flex; flex-direction: column; min-height: 100vh; }
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  padding: 0.3rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.brand { display: flex; gap: 0.6rem; align-items: baseline; min-width: 0; }
+
+.app-title { font-family: var(--mono); font-size: 1rem; font-weight: 700; letter-spacing: 0.05em; color: var(--accent); }
+
+.radio-name {
+  max-width: 16rem;
+  overflow: hidden;
+  color: var(--dim);
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabs { display: flex; }
+
+.tab {
+  min-height: 2.25rem;
+  padding: 0.3rem 0.8rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dim);
+  font-weight: 600;
+}
+
+.tab:hover:not(:disabled) { color: var(--text); }
+
+.tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--accent); }
+
+.menus { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+
+.menu { position: relative; }
+
+.menu-button { border-color: transparent; background: transparent; color: var(--text); }
+
+.menu-button::after { content: " \25BE"; color: var(--dim); }
+
+.menu-button[aria-expanded="true"] { border-color: var(--line); background: var(--inset); }
+
+.menu-panel {
+  position: absolute;
+  top: calc(100% + 0.3rem);
+  left: 0;
+  z-index: 30;
+  display: grid;
+  gap: 0.5rem;
+  min-width: 18rem;
+  max-width: calc(100vw - 1rem);
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 45%);
+}
+
+.menu:last-child .menu-panel { left: auto; right: 0; }
+
+.menu-heading, .mic legend {
+  margin-top: 0.25rem;
+  padding: 0;
+  color: var(--dim);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.mic { display: grid; gap: 0.4rem; margin: 0; padding: 0; border: 0; }
+
+.topbar-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-left: auto;
+}
+
+.badge { display: inline-flex; gap: 0.4rem; align-items: center; font-size: 0.8rem; }
+
+.badge::before {
+  content: "";
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.badge-connected { color: var(--ok); }
+.badge-connecting { color: var(--accent); }
+.badge-disconnected { color: var(--dim); }
+.badge-faulted { color: var(--tx); }
+.badge-warning { color: var(--info); }
+
+.mini { display: flex; gap: 0.3rem; align-items: center; }
+
+.mini-label { color: var(--dim); font-family: var(--mono); font-size: 0.65rem; }
+
+.mini-meter {
+  width: 4rem;
+  height: 0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--inset);
+  container-type: inline-size;
+}
+
+.tx-ind {
+  padding: 0.15rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: var(--radius);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.tx-ind-no-link, .tx-ind-off, .tx-ind-disarmed { color: var(--dim); }
+.tx-ind-armed { color: var(--ok); }
+.tx-ind-busy { color: var(--info); }
+.tx-ind-on-air { color: var(--tx); }
+.tx-ind.tx-ind-on-air { border-color: var(--tx); background: var(--tx); color: var(--bg); }
+
+/* ---- Banners ------------------------------------------------------------------------------------------------- */
+
+.banner { padding: 0.5rem 1rem; border-left: 4px solid; font-weight: 600; }
+.banner-alert { border-left-color: var(--tx); background: rgb(240 85 74 / 14%); color: var(--text); }
+.banner-warning { border-left-color: var(--info); background: rgb(180 140 255 / 12%); color: var(--text); }
+
+/* The "PTT not allowed" notice: the last row of the sticky top bar, so it is visible on every tab. */
+.tx-notice {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.3rem 0.6rem;
+  border-left: 4px solid var(--tx);
+  background: rgb(240 85 74 / 14%);
+  font-weight: 600;
+}
+
+.tx-notice[hidden] { display: none; }
+
+/* ---- Views --------------------------------------------------------------------------------------------------- */
+
+.views { flex: 1; width: 100%; max-width: 84rem; margin: 0 auto; padding: 0.75rem; }
+
+.view { display: grid; gap: 0.75rem; align-content: start; }
+
+.view:focus-visible { outline-offset: 4px; }
+
+.panel, .aioc-view, .view-log {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.panel { display: grid; gap: 0.6rem; align-content: start; min-width: 0; }
+
+.panel-title {
+  color: var(--dim);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.kv-label { color: var(--dim); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* Readout tiles */
+.readouts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.tile {
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.tile dt { color: var(--dim); font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; }
+
+.tile dd { margin: 0.15rem 0 0; }
+
+.readout-value {
+  color: var(--ok);
+  font-family: var(--mono);
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.readout-value.tx-ind-no-link, .readout-value.tx-ind-off, .readout-value.tx-ind-disarmed { color: var(--dim); }
+.readout-value.tx-ind-armed { color: var(--ok); }
+.readout-value.tx-ind-busy { color: var(--info); }
+.readout-value.tx-ind-on-air { color: var(--tx); }
+
+/* Key/value lists (safeguards, radio info, mic summary) */
+.kv { display: grid; gap: 0.25rem; margin: 0; }
+
+.kv > div { display: grid; grid-template-columns: minmax(7rem, auto) 1fr; gap: 0.75rem; }
+
+.kv dt { color: var(--dim); font-size: 0.85rem; }
+
+.kv dd { margin: 0; font-family: var(--mono); font-size: 0.85rem; overflow-wrap: anywhere; }
+
+/* Operate grid */
+.operate-grid { display: grid; gap: 0.75rem; align-items: start; }
+
+@media (min-width: 60rem) {
+  .operate-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
+
+.lcd-frame { position: relative; }
+
+/* Shown over the canvas while there is nothing to draw (no link, or the radio has not redrawn yet). */
+.lcd-waiting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 1rem;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  text-align: center;
+}
+
+.lcd-waiting[hidden] { display: none; }
+
+.lcd {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 1;
+  border: 1px solid var(--line);
+  background: var(--inset);
+}
+
+.indicators {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.indicators li {
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+}
+
+.indicators li.indicator-warning { border-color: var(--tx); color: var(--tx); }
+
+/* Meters: flat bars on an inset trough; the bar gradient is sized to the trough (container units). */
+.smeter, .meter {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--inset);
+  container-type: inline-size;
+}
+
+.smeter { height: 1.4rem; }
+.meter { height: 0.6rem; }
+
+.smeter-bar, .meter-bar, .mini-bar { width: 0; height: 100%; background-color: var(--ok); }
+
+/* S-meter and RX mini meter: above S9 (9 of 13 steps) in violet. */
+.smeter-bar, #rx-mini-bar {
+  background-image: linear-gradient(90deg, var(--ok) 0 69.2%, var(--info) 69.2% 100%);
+  background-size: 100cqi 100%;
+}
+
+/* Microphone meters: the top of the range (above -12 dBFS) in red. */
+.meter-bar, #mic-mini-bar {
+  background-image: linear-gradient(90deg, var(--ok) 0 80%, var(--tx) 80% 100%);
+  background-size: 100cqi 100%;
+}
+
+.smeter-label {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .smeter-bar, .meter-bar, .mini-bar { transition: width 80ms linear; }
+}
+
+/* Keypad in the radio's layout: side keys on the left, MENU/arrows/EXIT row, then the 3-column digit block. */
+.keypad { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.5rem; }
+
+.keypad-side { display: grid; grid-auto-rows: 3rem; gap: 0.5rem; align-content: start; }
+
+.keypad-main { display: grid; gap: 0.5rem; }
+
+.keypad-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+
+.keypad-digits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+
+.key {
+  min-height: 3rem;
+  padding: 0.25rem;
+  background: var(--inset);
+  font-family: var(--mono);
+  font-weight: 700;
+  line-height: 1.15;
+  touch-action: none;
+  user-select: none;
+}
+
+.key small { display: block; color: var(--info); font-size: 0.62rem; font-weight: 500; letter-spacing: 0.02em; }
+
+.key-side { min-width: 4.25rem; font-size: 0.78rem; }
+
+.key.held, .key.pressed { border-color: var(--accent); background: rgb(63 193 176 / 18%); }
+
+/* Transmit panel */
+.arm-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+
+.arm-state { font-family: var(--mono); font-size: 0.9rem; }
+
+.ptt-row { display: flex; gap: 0.75rem; align-items: stretch; }
+
+.ptt {
+  flex: 1;
+  min-height: 3.5rem;
+  background: var(--inset);
+  color: var(--dim);
+  font-family: var(--mono);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+/* Never disabled (a press while not allowed shows why), so the gesture handling applies in every state. */
+.ptt { touch-action: none; user-select: none; }
+
+.ptt[aria-disabled="false"] { border-color: var(--tx); color: var(--text); }
+
+.ptt.keyed { border-color: var(--tx); background: var(--tx); color: var(--bg); }
+
+.on-air {
+  display: grid;
+  place-items: center;
+  padding: 0 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.on-air.on { border-color: var(--tx); background: var(--tx); color: var(--bg); }
+
+.tx-state { min-height: 1.4em; font-weight: 600; }
+
+.mic-summary { display: grid; gap: 0.4rem; justify-items: stretch; }
+
+.mic-summary > button { justify-self: start; }
+
+/* Function buttons */
+.function-buttons { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: 0.4rem; }
+
+.function-button { display: grid; gap: 0.05rem; min-height: 2.75rem; font-family: var(--mono); font-weight: 700; }
+
+.function-button small { color: var(--info); font-size: 0.65rem; font-weight: 500; }
+
+/* ---- AIOC tab ------------------------------------------------------------------------------------------------ */
+
+.aioc-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 0.75rem; }
+
+.aioc-field { display: grid; gap: 0.25rem; align-content: start; }
+
+.aioc-field fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.aioc-field legend { color: var(--text); font-size: 0.9rem; }
+
+.aioc-field.tx-capable { padding-left: 0.5rem; border-left: 3px solid var(--tx); }
+
+.aioc-field small { color: var(--dim); }
+
+.aioc-field small.refused-note { color: var(--info); }
+
+.aioc-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+dialog {
+  max-width: 40rem;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+}
+
+dialog::backdrop { background: rgb(0 0 0 / 60%); }
+
+/* ---- Radio settings and Memory tabs -------------------------------------------------------------------------- */
+
+.memory-actions, .memory-tools { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+
+.memory-status { font-weight: 600; }
+.memory-status.memory-ok { color: var(--ok); }
+.memory-status.memory-info, .memory-status.memory-busy { color: var(--accent); }
+.memory-status.memory-warn { color: var(--info); }
+.memory-status.memory-danger { color: var(--tx); }
+.memory-status.memory-dim { color: var(--dim); }
+
+.memory-progress { max-width: 28rem; }
+
+.memory-power-cycle { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
+
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.button-link:hover { background: rgb(63 193 176 / 12%); }
+
+/* Writes to the radio and destructive actions are red; the confirm button of the write dialog too. */
+button.write, button.danger, #memory-confirm-ok { border-color: var(--tx); color: var(--text); }
+#memory-confirm-ok:not(:disabled) { background: var(--tx); color: var(--bg); font-weight: 600; }
+button.write:hover:not(:disabled), button.danger:hover:not(:disabled) { border-color: var(--tx); background: rgb(240 85 74 / 14%); }
+
+.memory-confirm { border-top-color: var(--tx); }
+.memory-confirm h2 { margin-bottom: 0.5rem; font-size: 1rem; }
+.memory-confirm p, .memory-confirm ul { margin: 0 0 0.6rem; }
+.change-list { max-height: 50vh; overflow: auto; font-family: var(--mono); font-size: 0.85rem; }
+
+.problems { margin: 0; padding-left: 1.2rem; color: var(--tx); }
+.problems:empty { display: none; }
+
+.settings-form { display: grid; gap: 0.75rem; }
+
+.settings-group {
+  margin: 0;
+  padding: 0.6rem 0.75rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.settings-group legend, .channel-edit legend, .channel-bulk legend { padding: 0 0.3rem; color: var(--accent); font-weight: 600; }
+
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.6rem 0.9rem; }
+
+.setting-field { display: grid; gap: 0.2rem; align-content: start; padding-left: 0.5rem; border-left: 3px solid transparent; }
+
+.setting-field.dirty { border-left-color: var(--accent); }
+.setting-field.dirty input, .setting-field.dirty select { outline: 1px solid var(--accent); }
+
+.setting-field.readonly label { color: var(--dim); }
+.setting-field.readonly input:disabled, .setting-field.readonly select:disabled { opacity: 0.7; }
+
+.setting-field small { color: var(--dim); font-size: 0.8rem; }
+.setting-field small.invalid-note { color: var(--info); }
+
+.menu-name {
+  padding: 0 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ok);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+
+.bulk-apply { color: var(--dim); font-size: 0.8rem; }
+
+.channel-edit, .channel-bulk {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.6rem 0.75rem 0.75rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.channels-wrap { max-height: 60vh; }
+
+.channels-table tbody tr { cursor: pointer; }
+.channels-table tbody tr.selected { background: rgb(63 193 176 / 14%); }
+.channels-table tbody tr.dirty td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.channels-table tbody tr.empty-row td { color: var(--dim); }
+.channels-table td.warning-cell { color: var(--info); white-space: normal; }
+.channels-table button.small { min-height: 1.8rem; padding: 0.1rem 0.5rem; }
+
+/* ---- Log tab ------------------------------------------------------------------------------------------------- */
+
+.view-log { gap: 0.6rem; }
+
+.log-tools { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+
+.log-tools input[type="search"] { min-width: 14rem; }
+
+.table-wrap {
+  max-height: calc(100vh - 16rem);
+  overflow: auto;
+  border: 1px solid var(--line);
+}
+
+.log-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 0.82rem; }
+
+.log-table th {
+  position: sticky;
+  top: 0;
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--dim);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.log-table td { padding: 0.3rem 0.6rem; vertical-align: top; white-space: nowrap; }
+
+.log-table td:last-child { white-space: normal; }
+
+.log-table tbody tr:nth-child(even) { background: var(--inset); }
+
+.log-table tr.log-tx td:first-child { box-shadow: inset 3px 0 0 var(--tx); }
+
+.log-table tr.log-info td:first-child { box-shadow: inset 3px 0 0 var(--info); }
+
+/* ---- Status bar ---------------------------------------------------------------------------------------------- */
+
+.statusbar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  min-height: 1.8rem;
+  padding: 0.3rem 0.75rem;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--dim);
+  font-size: 0.8rem;
+}
+
+/* ---- Narrow screens ------------------------------------------------------------------------------------------ */
+
+@media (max-width: 40rem) {
+  .radio-name { display: none; }
+  .topbar-status { margin-left: 0; }
+  .menu:last-child .menu-panel { left: 0; right: auto; }
+  .keypad { grid-template-columns: 1fr; }
+  .keypad-side { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: auto; }
+}
