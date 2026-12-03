@@ -20,6 +20,28 @@ aioc-k5-remote runs on a Linux machine with the AIOC plugged into USB: a Raspber
           display, keys, PTT, memory ◄── serial ──┘   └── sound card ──► RX / TX audio
 ```
 
+## Screenshots
+
+**Operate**: live display, keypad, transmit panel and function buttons.
+
+![Operate tab](docs/screenshots/aioc-k5-remote-1.png)
+
+**Radio memory**: backup and restore.
+
+![Radio memory bar](docs/screenshots/aioc-k5-remote-2.png)
+
+**Memory**: the channel table.
+
+![Channel table](docs/screenshots/aioc-k5-remote-3.png)
+
+**AIOC**: the cable's own settings.
+
+![AIOC settings](docs/screenshots/aioc-k5-remote-4.png)
+
+**Scan lists**.
+
+![Scan lists](docs/screenshots/aioc-k5-remote-5.png)
+
 ## The console
 
 One page, with a top bar and five tabs.
