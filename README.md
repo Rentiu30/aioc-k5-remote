@@ -34,13 +34,17 @@ aioc-k5-remote runs on a Linux machine with the AIOC plugged into USB: a Raspber
 
 ![Channel table](docs/screenshots/aioc-k5-remote-3.png)
 
-**AIOC**: the cable's own settings.
-
-![AIOC settings](docs/screenshots/aioc-k5-remote-4.png)
-
 **Scan lists**.
 
-![Scan lists](docs/screenshots/aioc-k5-remote-5.png)
+![Scan lists](docs/screenshots/aioc-k5-remote-4.png)
+
+**Scan activity**: what the radio received while scanning.
+
+![Scan activity log](docs/screenshots/aioc-k5-remote-6.png)
+
+**AIOC**: the cable's own settings.
+
+![AIOC settings](docs/screenshots/aioc-k5-remote-5.png)
 
 ## The console
 
