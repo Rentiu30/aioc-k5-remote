@@ -22,15 +22,25 @@ aioc-k5-remote runs on a Linux machine with the AIOC plugged into USB: a Raspber
 
 ## Screenshots
 
-Screenshots of the current layout will follow. Planned:
 
-<!-- TODO: screenshots of the current layout -->
+
 - **Operate**: slot cards A and B, actions, transmit panel, the Audio and Arm TX toggles.
+<img width="1360" height="715" alt="image" src="https://github.com/user-attachments/assets/eb375007-38af-4a44-9a2c-5ec33f99d7e7" />
 - **Radio menu**: the mirrored display and keypad.
+<img width="803" height="623" alt="image" src="https://github.com/user-attachments/assets/b394d42a-a830-4a91-891d-721c8e11f969" />
+<img width="800" height="630" alt="image" src="https://github.com/user-attachments/assets/acc5ea68-3d65-4a58-acc6-866ac6547d1d" />
+<img width="1343" height="766" alt="image" src="https://github.com/user-attachments/assets/aaa7a079-1db3-4aa5-a5e2-063afe307a1e" />
 - **Radio memory**: backup, restore and delete.
+<img width="1336" height="336" alt="image" src="https://github.com/user-attachments/assets/05f48231-e149-46fc-aae1-dc53efead217" />
 - **Memory**: the channel table and the scan lists.
+<img width="1342" height="752" alt="image" src="https://github.com/user-attachments/assets/16699636-2b7d-4673-b656-3e3f890a0fde" />
+<img width="1338" height="410" alt="image" src="https://github.com/user-attachments/assets/71d544ac-2ec1-463c-ba14-c4eb47305ea7" />
 - **Scan activity**: what the radio received while scanning.
+<img width="1342" height="422" alt="image" src="https://github.com/user-attachments/assets/ddd59751-6484-49ed-b4c2-c45a9aa20f5a" />
 - **AIOC**: the AIOC's own settings.
+<img width="1324" height="750" alt="image" src="https://github.com/user-attachments/assets/cdf394a4-a60d-45fc-88b7-3f9e9766750a" />
+
+
 
 ## The console
 
