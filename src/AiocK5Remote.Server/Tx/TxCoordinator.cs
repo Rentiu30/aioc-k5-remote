@@ -8,6 +8,7 @@ using AiocK5Remote.Radios.Quansheng;
 using AiocK5Remote.Server.Configuration;
 using AiocK5Remote.Server.Radio;
 using AiocK5Remote.Server.Realtime;
+using AiocK5Remote.Server.Safety;
 using Microsoft.Extensions.Options;
 
 namespace AiocK5Remote.Server.Tx;
@@ -43,6 +44,12 @@ internal sealed class TxConnection
 
     internal UnkeyReason? LastEnd { get; set; }
 
+    /// <summary>Gets or sets the detail of a radio refusal recorded for the lease that is ending.</summary>
+    internal string? PendingEndDetail { get; set; }
+
+    /// <summary>Gets or sets the detail of the last end (what the radio showed when it refused), or <see langword="null"/>.</summary>
+    internal string? LastEndDetail { get; set; }
+
     /// <summary>Gets or sets when a blocked PTT press of this page was last audited.</summary>
     internal DateTimeOffset? LastBlockedAudit { get; set; }
 }
@@ -71,38 +78,69 @@ internal sealed class TxCoordinator : IDisposable
     /// <summary>The shortest time between two audited blocked PTT presses of one page.</summary>
     public static readonly TimeSpan BlockedPttAuditInterval = TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// How long after a granted PTT key the radio must show that it transmits (status-bar TX flag or the <c>TX</c> label
+    /// on the main VFO) before the key counts as refused by the radio.
+    /// </summary>
+    /// <remarks>
+    /// A dock key frame reaches the firmware's key handler within one 10 ms slice plus the 20 ms debounce
+    /// (<c>app/uart.c:741-753</c>, <c>driver/keyboard.c:106-122</c>, <c>app/app.c:1065</c>); a granted TX redraws the main
+    /// screen with the <c>TX</c> label at once and the status bar one slice later (<c>functions.c:181-183</c>,
+    /// <c>app/app.c:1157-1158</c>). A real capture measured 53 ms from a key frame to the redraw it caused. 500 ms is
+    /// several times that latency (the <c>TX</c> label comes before a PTT-ID DTMF burst of at least 200 ms,
+    /// <c>functions.c:190</c>), and stays below the 750 ms dead-man, so a refusal is reported as a radio refusal and the
+    /// page shows ON AIR for at most half a second.
+    /// </remarks>
+    public static readonly TimeSpan RadioConfirmTimeout = TimeSpan.FromMilliseconds(500);
+
     private static readonly IReadOnlyList<FrequencyRange> AllowedRanges = new TxGuardOptions().AllowedTxRanges;
 
     private readonly TxGuard _guard;
     private readonly RadioHost _radio;
+    private readonly TxFrequencyResolver _resolver;
     private readonly ITxAuditSink _audit;
     private readonly TimeProvider _time;
     private readonly ILogger<TxCoordinator> _logger;
+    private readonly TimeSpan _confirmTimeout;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, TxConnection> _connections = new(StringComparer.Ordinal);
+    private readonly Dictionary<Guid, RadioTxConfirmation> _confirmations = [];
     private TxConnection? _keyed;
     private int _keyRequests;
 
     /// <summary>Create the coordinator.</summary>
     /// <param name="guard">The TX guard.</param>
     /// <param name="radio">The radio host (driver, frequency source).</param>
+    /// <param name="resolver">The key-time TX frequency (display and memory read).</param>
     /// <param name="options">Server settings.</param>
     /// <param name="audit">The audit sink (refusals before the guard).</param>
     /// <param name="time">Clock.</param>
     /// <param name="logger">Logger.</param>
-    public TxCoordinator(TxGuard guard, RadioHost radio, IOptions<AiocK5RemoteOptions> options, ITxAuditSink audit, TimeProvider time, ILogger<TxCoordinator> logger)
+    /// <param name="tuning">Test timings (<see cref="TxGuardTuning.RadioConfirmTimeout"/>); <see langword="null"/> for the defaults.</param>
+    public TxCoordinator(
+        TxGuard guard,
+        RadioHost radio,
+        TxFrequencyResolver resolver,
+        IOptions<AiocK5RemoteOptions> options,
+        ITxAuditSink audit,
+        TimeProvider time,
+        ILogger<TxCoordinator> logger,
+        TxGuardTuning? tuning = null)
     {
         ArgumentNullException.ThrowIfNull(guard);
         ArgumentNullException.ThrowIfNull(radio);
+        ArgumentNullException.ThrowIfNull(resolver);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(audit);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(logger);
         _guard = guard;
         _radio = radio;
+        _resolver = resolver;
         _audit = audit;
         _time = time;
         _logger = logger;
+        _confirmTimeout = tuning?.RadioConfirmTimeout ?? RadioConfirmTimeout;
         ServerEnabled = options.Value.Tx.Enabled;
         _guard.LeaseEnded += OnLeaseEnded;
     }
@@ -152,7 +190,7 @@ internal sealed class TxCoordinator : IDisposable
         TxRefusalReason.TxDisabled => ControlProtocol.TxDisabled,
         TxRefusalReason.NotArmed => ControlProtocol.NotArmed,
         TxRefusalReason.RefusedByProfile => "refused-by-profile",
-        TxRefusalReason.FrequencyUnknown => "frequency-unknown",
+        TxRefusalReason.FrequencyUnknown => ControlProtocol.FrequencyUnknown,
         TxRefusalReason.OutsideBandAllowList => ControlProtocol.OutsideBand,
         TxRefusalReason.CoolDownActive => "cool-down",
         TxRefusalReason.LeaseHeldByOther or TxRefusalReason.LeaseHeldOnOtherPath => "lease-held",
@@ -161,6 +199,12 @@ internal sealed class TxCoordinator : IDisposable
         TxRefusalReason.KeyFailed => "key-failed",
         TxRefusalReason.ServerStopping => "server-stopping",
         TxRefusalReason.RadioMemoryBusy => ControlProtocol.MemoryBusy,
+        TxRefusalReason.ModulationNotFm => ControlProtocol.NotFm,
+        TxRefusalReason.ChannelNotIdentified => ControlProtocol.ChannelUnknown,
+        TxRefusalReason.ChannelFrequencyNotShown => ControlProtocol.ChannelFrequencyHidden,
+        TxRefusalReason.MemoryNotRead => ControlProtocol.MemoryNotRead,
+        TxRefusalReason.MemoryMismatch => ControlProtocol.MemoryMismatch,
+        TxRefusalReason.RadioControlBusy => ControlProtocol.RadioBusy,
         _ => ControlProtocol.Failed,
     };
 
@@ -178,6 +222,7 @@ internal sealed class TxCoordinator : IDisposable
         UnkeyReason.ServerStopping => "server-stopping",
         UnkeyReason.KeyFailed => "key-failed",
         UnkeyReason.BandViolation => "band-violation",
+        UnkeyReason.RadioRefused => ControlProtocol.RadioRefused,
         _ => "unknown",
     };
 
@@ -245,7 +290,8 @@ internal sealed class TxCoordinator : IDisposable
             armed = connection.Armed && !connection.Closed;
         }
 
-        long? frequency = _radio.FrequencySource?.TxFrequencyHz;
+        var check = _resolver.Check();
+        long? frequency = check.FrequencyHz;
         if (ServerEnabled && !armed)
         {
             Audit(TxAuditKind.KeyRefused, connection.HolderId, frequency, TxRefusalReason.NotArmed);
@@ -265,8 +311,36 @@ internal sealed class TxCoordinator : IDisposable
             return ControlProtocol.MemoryBusy;
         }
 
+        // A direct control or a function macro presses keys: the PTT key frame would replace its key and leave the radio
+        // half-changed. The control itself aborts when PTT keys meanwhile (it re-checks before every key frame).
+        if (_radio.QuanshengDriver?.IsControlRunning == true)
+        {
+            Audit(TxAuditKind.KeyRefused, connection.HolderId, frequency, TxRefusalReason.RadioControlBusy, "a radio control or function was pressing keys");
+            return ControlProtocol.RadioBusy;
+        }
+
+        TxLease? held;
+        lock (_gate)
+        {
+            held = connection.Lease;
+        }
+
+        if (held is not null && _guard.IsActive(held))
+        {
+            // A repeated PTT down of the page that already transmits: the guard answers with the same lease.
+            frequency = held.FrequencyHz;
+        }
+        else if (ServerEnabled && check.Refusal != TxRefusalReason.None)
+        {
+            // The radio state refuses before the guard: not FM, or a memory channel whose TX frequency is not proven.
+            Audit(TxAuditKind.KeyRefused, connection.HolderId, frequency, check.Refusal, check.Detail);
+            RaiseChanged();
+            return check.ErrorCode;
+        }
+
         // With TX disabled the guard refuses (TxDisabled) and audits it.
         TxKeyResult result;
+        long keyRequestedAt = _time.GetTimestamp();
         Interlocked.Increment(ref _keyRequests);
         try
         {
@@ -289,6 +363,7 @@ internal sealed class TxCoordinator : IDisposable
 
         var lease = result.Lease!;
         UnkeyReason? undo = null;
+        RadioTxConfirmation? confirmation = null;
         lock (_gate)
         {
             if (connection.Closed)
@@ -303,7 +378,19 @@ internal sealed class TxCoordinator : IDisposable
             {
                 connection.Lease = lease;
                 connection.LastEnd = null;
+                connection.LastEndDetail = null;
                 _keyed = connection;
+                if (_radio.QuanshengDriver is { } driver && !_confirmations.ContainsKey(lease.Id))
+                {
+                    confirmation = new RadioTxConfirmation(
+                        driver,
+                        lease,
+                        _confirmTimeout,
+                        _time,
+                        keyRequestedAt,
+                        (c, refusal, elapsed) => OnRadioDecided(connection, c, refusal, elapsed));
+                    _confirmations[lease.Id] = confirmation;
+                }
             }
         }
 
@@ -315,8 +402,60 @@ internal sealed class TxCoordinator : IDisposable
             return ControlProtocol.NotArmed;
         }
 
+        // The radio may still refuse (TX DISABLE, a scan stopped by PTT, ...): watch its display, outside the lock.
+        confirmation?.Start();
         RaiseChanged();
         return _guard.IsActive(lease) ? null : ControlProtocol.NotKeyed;
+    }
+
+    /// <summary>The radio confirmed or refused a granted key (see <see cref="RadioTxConfirmation"/>).</summary>
+    private void OnRadioDecided(TxConnection connection, RadioTxConfirmation confirmation, string? refusal, TimeSpan elapsed)
+    {
+        var lease = confirmation.Lease;
+        lock (_gate)
+        {
+            if (_confirmations.TryGetValue(lease.Id, out var current) && ReferenceEquals(current, confirmation))
+            {
+                _confirmations.Remove(lease.Id);
+            }
+        }
+
+        confirmation.Dispose();
+        long ms = (long)elapsed.TotalMilliseconds;
+        if (refusal is null)
+        {
+            _logger.LogInformation("The radio confirmed TX within {Ms} ms of the PTT key.", ms);
+            return;
+        }
+
+        if (!_guard.IsActive(lease))
+        {
+            return;
+        }
+
+        string detail = refusal == RadioTxConfirmation.NoIndicator
+            ? $"no TX indicator within {(long)confirmation.Timeout.TotalMilliseconds} ms of the PTT key"
+            : $"{refusal} shown within {ms} ms of the PTT key";
+        lock (_gate)
+        {
+            connection.PendingEndDetail = refusal;
+        }
+
+        Audit(TxAuditKind.RadioRefused, connection.HolderId, lease.FrequencyHz, TxRefusalReason.None, detail);
+        _logger.LogWarning("The radio refused to transmit ({Detail}); unkeying.", detail);
+        _ = Task.Run(() => UnkeyRefusedAsync(lease));
+    }
+
+    private async Task UnkeyRefusedAsync(TxLease lease)
+    {
+        try
+        {
+            await _guard.UnkeyAsync(lease, UnkeyReason.RadioRefused).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unkeying after a radio refusal failed.");
+        }
     }
 
     /// <summary>
@@ -352,7 +491,7 @@ internal sealed class TxCoordinator : IDisposable
             string detail = refusal == TxRefusalReason.None
                 ? $"{BlockedPttDetail} ({(connected ? "the page saw TX as not allowed" : "radio not connected")})"
                 : BlockedPttDetail;
-            Audit(TxAuditKind.KeyRefused, connection.HolderId, _radio.FrequencySource?.TxFrequencyHz, refusal, detail);
+            Audit(TxAuditKind.KeyRefused, connection.HolderId, DisplayedFrequency(connection), refusal, detail);
         }
 
         return error;
@@ -513,7 +652,7 @@ internal sealed class TxCoordinator : IDisposable
     public TxView ViewFor(TxConnection connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        long? frequency = _radio.FrequencySource?.TxFrequencyHz;
+        long? frequency = DisplayedFrequency(connection);
         lock (_gate)
         {
             bool selfKeyed = connection.Lease is { } lease && _guard.IsActive(lease);
@@ -525,16 +664,48 @@ internal sealed class TxCoordinator : IDisposable
                 selfKeyed ? "self" : otherKeyed ? "other" : null,
                 frequency,
                 frequency is { } hz ? InBand(hz) : null,
-                connection.LastEnd is { } end ? new TxLastEnd(ReasonName(end)) : null);
+                connection.LastEnd is { } end ? new TxLastEnd(ReasonName(end), connection.LastEndDetail) : null);
         }
     }
 
-    /// <summary>Stop observing the guard.</summary>
-    public void Dispose() => _guard.LeaseEnded -= OnLeaseEnded;
+    /// <summary>Stop observing the guard and the radio.</summary>
+    public void Dispose()
+    {
+        _guard.LeaseEnded -= OnLeaseEnded;
+        List<RadioTxConfirmation> confirmations;
+        lock (_gate)
+        {
+            confirmations = [.. _confirmations.Values];
+            _confirmations.Clear();
+        }
+
+        foreach (var confirmation in confirmations)
+        {
+            confirmation.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The TX frequency to show and audit outside a key request: while the page transmits the frequency the radio
+    /// shows (its TX frequency) or the lease's; otherwise the key-time frequency.
+    /// </summary>
+    private long? DisplayedFrequency(TxConnection connection)
+    {
+        TxLease? lease;
+        lock (_gate)
+        {
+            lease = connection.Lease;
+        }
+
+        return lease is not null && _guard.IsActive(lease)
+            ? _radio.FrequencySource?.TxFrequencyHz ?? lease.FrequencyHz
+            : _resolver.Check().FrequencyHz;
+    }
 
     private void OnLeaseEnded(object? sender, TxLeaseEnded ended)
     {
         bool changed = false;
+        RadioTxConfirmation? endedConfirmation = null;
         lock (_gate)
         {
             foreach (var connection in _connections.Values)
@@ -543,8 +714,15 @@ internal sealed class TxCoordinator : IDisposable
                 {
                     connection.Lease = null;
                     connection.LastEnd = ended.Reason;
+                    connection.LastEndDetail = ended.Reason == UnkeyReason.RadioRefused ? connection.PendingEndDetail : null;
+                    connection.PendingEndDetail = null;
                     changed = true;
                 }
+            }
+
+            if (_confirmations.Remove(ended.Lease.Id, out var confirmation))
+            {
+                endedConfirmation = confirmation;
             }
 
             if (_keyed is { Lease: null } || (_keyed?.Lease is { } keyed && keyed.Id == ended.Lease.Id))
@@ -553,6 +731,7 @@ internal sealed class TxCoordinator : IDisposable
             }
         }
 
+        endedConfirmation?.Dispose();
         if (changed)
         {
             RaiseChanged();
@@ -596,4 +775,5 @@ internal sealed record TxView(bool ServerEnabled, bool Armed, string State, stri
 
 /// <summary>Why a transmission ended.</summary>
 /// <param name="Reason">The kebab-case <see cref="UnkeyReason"/>.</param>
-internal sealed record TxLastEnd(string Reason);
+/// <param name="Detail">For <c>radio-refused</c>, what the radio showed (for example <c>TX DISABLE</c>); otherwise <see langword="null"/>.</param>
+internal sealed record TxLastEnd(string Reason, string? Detail = null);

@@ -194,6 +194,7 @@ export class RadioMemoryBar {
   private requesting = false;
   private readonly restoreSelect = byId<HTMLSelectElement>('memory-restore-backup');
   private readonly restoreStored = byId<HTMLButtonElement>('memory-restore-stored');
+  private readonly deleteStored = byId<HTMLButtonElement>('memory-delete-stored');
   private readonly restoreFileInput = byId<HTMLInputElement>('memory-restore-file');
   private restoreId: string | null = null;
   private backupChoiceKey: string | null = null;
@@ -206,6 +207,8 @@ export class RadioMemoryBar {
       }
     });
     this.restoreFileInput.addEventListener('change', () => void this.restoreFile());
+    this.restoreSelect.addEventListener('change', () => this.renderDelete());
+    this.deleteStored.addEventListener('click', () => void this.deleteBackup());
     this.powerCycleAck.addEventListener('click', () => void this.acknowledgePowerCycle());
     this.restoreButton.addEventListener('click', () => {
       if (this.restoreId !== null) {
@@ -358,20 +361,58 @@ export class RadioMemoryBar {
       // Rebuilt only when the list changes, so a poll does not close an open drop-down.
       this.backupChoiceKey = key;
       const selected = this.restoreSelect.value;
-      this.restoreSelect.replaceChildren(...status.backups.map((backup) => {
+      const options = status.backups.map((backup) => {
         const option = document.createElement('option');
         option.value = backup.id;
         option.textContent = `${formatLocalTime(backup.createdUtc)}${backup.downloaded ? '' : ' (not downloaded)'}`;
         return option;
-      }));
+      });
+      if (options.length === 0) {
+        // A disabled select with a text instead of an empty box (value '' restores nothing).
+        const none = document.createElement('option');
+        none.value = '';
+        none.textContent = 'No stored backups yet';
+        options.push(none);
+      }
+      this.restoreSelect.replaceChildren(...options);
       if (status.backups.some((backup) => backup.id === selected)) {
         this.restoreSelect.value = selected;
       }
     }
     const usable = ability && !status.busy && !this.requesting;
-    this.restoreSelect.disabled = status.backups.length === 0 || !usable;
+    // The choice also serves Delete, which needs no radio link.
+    this.restoreSelect.disabled = status.backups.length === 0 || status.busy || this.requesting;
     this.restoreStored.disabled = status.backups.length === 0 || !usable;
     this.restoreFileInput.disabled = !usable;
+    this.renderDelete();
+  }
+
+  /** Delete is offered for the chosen backup unless it is the newest downloaded one (a write needs it). */
+  private renderDelete(): void {
+    const backups = this.current?.backups ?? [];
+    const id = this.restoreSelect.value;
+    const kept = backups.find((backup) => backup.downloaded)?.id ?? null;
+    this.deleteStored.disabled = id === '' || id === kept || this.requesting || (this.current?.busy ?? false);
+    this.deleteStored.title = id !== '' && id === kept
+      ? 'The newest downloaded backup is kept: a memory write needs it.'
+      : 'Delete the chosen backup from the server.';
+  }
+
+  /** Delete the chosen stored backup after a confirmation. */
+  private async deleteBackup(): Promise<void> {
+    const backup = this.current?.backups.find((b) => b.id === this.restoreSelect.value);
+    if (backup === undefined || !window.confirm(`Delete the backup read ${formatLocalTime(backup.createdUtc)} from the server? This cannot be undone.`)) {
+      return;
+    }
+    this.requesting = true;
+    const response = await memoryRequest<MemoryStatus>(`/api/memory/backups/${encodeURIComponent(backup.id)}/delete`, { connectionId: this.connectionId() });
+    this.requesting = false;
+    if (response.ok && response.body !== null) {
+      this.result.textContent = `Backup ${formatLocalTime(backup.createdUtc)} deleted.`;
+      this.show(response.body);
+    } else {
+      this.result.textContent = `The backup could not be deleted: ${errorMessage(response.error, response.status)}`;
+    }
   }
 
   /**

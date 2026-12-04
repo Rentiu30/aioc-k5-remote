@@ -130,15 +130,21 @@ export function touchesTxCapable(changes: Partial<AiocForm>): boolean {
   return TX_CAPABLE_FIELDS.some((field) => changes[field] !== undefined);
 }
 
-/** Human-readable lines for the confirmation dialog. */
-export function describeChanges(settings: AiocSettings, changes: Partial<AiocForm>, refused: readonly string[] = []): string[] {
+/**
+ * Human-readable lines for the confirmation dialog.
+ * @param labels Optional field labels shown instead of the field names (the page passes the labels of its form).
+ */
+export function describeChanges(
+  settings: AiocSettings, changes: Partial<AiocForm>, refused: readonly string[] = [],
+  labels: Partial<Record<EditableField, string>> = {},
+): string[] {
   const refusedFields = new Set<EditableField>(newlyRefused(settings, changes, refused).map((item) => item.field));
   return EDITABLE_FIELDS
     .filter((field) => changes[field] !== undefined)
     .map((field) => {
       const mark = refusedFields.has(field) ? ' (refused for this radio profile)'
         : TX_CAPABLE_FIELDS.includes(field) ? ' (can transmit on its own)' : '';
-      return `${field}: ${String(normalise(field, settings[field]))} -> ${String(changes[field])}${mark}`;
+      return `${labels[field] ?? field}: ${String(normalise(field, settings[field]))} -> ${String(changes[field])}${mark}`;
     });
 }
 

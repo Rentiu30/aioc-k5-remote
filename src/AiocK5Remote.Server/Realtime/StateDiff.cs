@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Laurentiu Nitu (YO8CZO)
 using AiocK5Remote.Core.Mirror;
 using AiocK5Remote.Core.Radios;
+using AiocK5Remote.Server.Radio;
 using AiocK5Remote.Server.Tx;
 
 namespace AiocK5Remote.Server.Realtime;
@@ -10,7 +11,8 @@ namespace AiocK5Remote.Server.Realtime;
 /// <param name="Mirror">The mirror state.</param>
 /// <param name="TxAlert">The TX safety alert, or <see langword="null"/>.</param>
 /// <param name="Tx">The page's TX state, or <see langword="null"/> to omit the section.</param>
-internal sealed record MirrorView(MirrorState Mirror, string? TxAlert, TxView? Tx = null);
+/// <param name="Screen">The screen section (both slots), or <see langword="null"/> when the radio has none.</param>
+internal sealed record MirrorView(MirrorState Mirror, string? TxAlert, TxView? Tx = null, ScreenDto? Screen = null);
 
 /// <summary>Builds snapshots and computes deltas between two views (pure functions).</summary>
 internal static class StateDiff
@@ -36,6 +38,8 @@ internal static class StateDiff
             TxAlert = current.TxAlert,
             HasTx = current.Tx is not null,
             Tx = current.Tx,
+            HasScreen = true,
+            Screen = current.Screen,
         };
     }
 
@@ -63,7 +67,8 @@ internal static class StateDiff
         var signalChanged = before.Signal != after.Signal;
         var alertChanged = !string.Equals(previous.TxAlert, current.TxAlert, StringComparison.Ordinal);
         var txChanged = current.Tx is not null && current.Tx != previous.Tx;
-        if (!connectionChanged && changedRows is null && !statusChanged && !signalChanged && !alertChanged && !txChanged)
+        var screenChanged = !RadioScreenView.Same(previous.Screen, current.Screen);
+        if (!connectionChanged && changedRows is null && !statusChanged && !signalChanged && !alertChanged && !txChanged && !screenChanged)
         {
             return null;
         }
@@ -82,6 +87,8 @@ internal static class StateDiff
             TxAlert = alertChanged ? current.TxAlert : null,
             HasTx = txChanged,
             Tx = txChanged ? current.Tx : null,
+            HasScreen = screenChanged,
+            Screen = screenChanged ? current.Screen : null,
         };
     }
 
@@ -154,5 +161,5 @@ internal static class StateDiff
         status is null ? null : new StatusDto(status.Transmitting, status.Receiving, status.BatteryVolts, [.. status.Indicators]);
 
     private static SignalDto? ToDto(SignalReading? signal) =>
-        signal is null ? null : new SignalDto(signal.Level, signal.OverS9);
+        signal is null ? null : new SignalDto(signal.Level, signal.OverS9, signal.Dbm);
 }

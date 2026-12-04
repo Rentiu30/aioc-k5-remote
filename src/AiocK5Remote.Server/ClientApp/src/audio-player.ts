@@ -39,6 +39,8 @@ export class AudioPlayer {
   private backoff = MIN_BACKOFF_MS;
   private volumeValue = readNumber(VOLUME_KEY, 0.8);
   private mutedValue = localStorage.getItem(MUTED_KEY) === 'true';
+  /** Closed while the radio receives nothing: the AIOC input then carries only hiss. */
+  private gateOpen = true;
 
   constructor(private readonly onStatus: AudioStatusListener) {}
 
@@ -58,6 +60,14 @@ export class AudioPlayer {
     this.volumeValue = Math.min(1, Math.max(0, value));
     localStorage.setItem(VOLUME_KEY, String(this.volumeValue));
     this.applyGain();
+  }
+
+  /** Open or close the squelch gate (no audio while closed; volume and mute are kept). */
+  set gate(open: boolean) {
+    if (open !== this.gateOpen) {
+      this.gateOpen = open;
+      this.applyGain();
+    }
   }
 
   set muted(value: boolean) {
@@ -101,13 +111,31 @@ export class AudioPlayer {
     this.connect();
   }
 
+  /** Stop playback: close the audio socket (no reconnect) and the AudioContext. */
+  async stop(): Promise<void> {
+    const socket = this.socket;
+    const context = this.context;
+    // Cleared first, so onclose does not reconnect.
+    this.socket = null;
+    this.context = null;
+    this.node = null;
+    this.gain = null;
+    socket?.close();
+    await context?.close().catch(() => undefined);
+    this.onStatus('Audio stopped.');
+  }
+
   private applyGain(): void {
     if (this.gain !== null && this.context !== null) {
-      this.gain.gain.setTargetAtTime(this.mutedValue ? 0 : this.volumeValue, this.context.currentTime, 0.02);
+      this.gain.gain.setTargetAtTime(this.mutedValue || !this.gateOpen ? 0 : this.volumeValue, this.context.currentTime, 0.02);
     }
   }
 
   private connect(): void {
+    if (this.context === null) {
+      // Stopped while a reconnect was waiting.
+      return;
+    }
     this.onStatus('Connecting audio...');
     const socket = new WebSocket(`wss://${location.host}/ws/audio`);
     socket.binaryType = 'arraybuffer';

@@ -41,6 +41,7 @@ export class MenuBar {
       }
       this.close();
     });
+    window.addEventListener('resize', () => this.refit());
   }
 
   /** The id of the open menu panel, or null. */
@@ -64,8 +65,40 @@ export class MenuBar {
       panel.hidden = false;
       button.setAttribute('aria-expanded', 'true');
       this.openId = panelId;
+      MenuBar.keepInViewport(panel);
     }
     focus?.focus();
+  }
+
+  /** Re-fit the open panel after the window size changed. */
+  refit(): void {
+    const panel = this.openId === null ? null : document.getElementById(this.openId);
+    if (panel !== null) {
+      MenuBar.keepInViewport(panel);
+    }
+  }
+
+  /**
+   * Shift a panel left so it stays inside the window (a menu near the right edge, or any menu on a phone). The panel
+   * is at most the window width minus a margin (CSS), so a shift is always enough.
+   */
+  private static keepInViewport(panel: HTMLElement): void {
+    const margin = 8;
+    panel.style.removeProperty('left');
+    panel.style.removeProperty('right');
+    const rect = panel.getBoundingClientRect();
+    const width = document.documentElement.clientWidth;
+    let shift = 0;
+    if (rect.right > width - margin) {
+      shift = rect.right - (width - margin);
+    }
+    if (rect.left - shift < margin) {
+      shift = rect.left - margin;
+    }
+    if (shift !== 0) {
+      panel.style.left = `${panel.offsetLeft - shift}px`;
+      panel.style.right = 'auto';
+    }
   }
 
   /** Close every menu. */

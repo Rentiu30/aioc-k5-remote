@@ -61,10 +61,12 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   MemoryWriteRefused: 'Memory write refused',
   MemoryWriteFailed: 'Memory write failed',
   MemoryRestored: 'Memory restored',
+  RadioRefused: 'Radio refused TX',
+  MemoryBackupDeleted: 'Backup deleted',
 };
 
 const TX_KINDS: ReadonlySet<string> = new Set(['Keyed', 'UnkeyFailed', 'SettingFailed', 'SettingAlert', 'MemoryWriteFailed']);
-const INFO_KINDS: ReadonlySet<string> = new Set(['KeyRefused', 'SettingRefused', 'MemoryWriteRefused']);
+const INFO_KINDS: ReadonlySet<string> = new Set(['KeyRefused', 'SettingRefused', 'MemoryWriteRefused', 'RadioRefused']);
 
 /** The readable name of an event kind (an unknown kind is shown as is). */
 export function kindLabel(kind: string): string {
@@ -115,6 +117,31 @@ export function reasonOf(entry: AuditEntry): string {
   return entry.unkeyReason ?? '';
 }
 
+const REASON_LABELS: Readonly<Record<string, string>> = {
+  RadioControlBusy: 'Radio busy (control running)',
+};
+/**
+ * The readable name of a refusal or unkey reason: a label where one is defined, else the enum name split into words
+ * ("TxDisabled" -> "TX disabled", "ServerStarting" -> "Server starting"). The CSV keeps the raw name.
+ */
+export function reasonLabel(reason: string): string {
+  const label = REASON_LABELS[reason];
+  if (label !== undefined) {
+    return label;
+  }
+  const words = reason.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(' ').filter((word) => word !== '');
+  return words
+    .map((word, index) => (/^(Tx|Rx|Ptt|Tot|Vox|Aioc|Mr)$/.test(word) ? word.toUpperCase() : index === 0 ? word : word.toLowerCase()))
+    .join(' ');
+}
+
+/**
+ * The operator column: a long "fingerprint/page" id shortened to the first 8 characters of each part ("2BB922C2…/8b60afa3…");
+ * short ids stay as they are. The table cell's title keeps the full id.
+ */
+export function shortHolder(holderId: string): string {
+  return holderId.split('/').map((part) => (part.length > 12 ? `${part.slice(0, 8)}…` : part)).join('/');
+}
 /** The table cells of an entry, in AUDIT_COLUMNS order. */
 export function tableRow(entry: AuditEntry): string[] {
   return [
@@ -122,8 +149,8 @@ export function tableRow(entry: AuditEntry): string[] {
     kindLabel(entry.kind),
     entry.frequencyHz == null ? '' : formatFrequency(entry.frequencyHz),
     formatDuration(entry.duration),
-    reasonOf(entry),
-    entry.holderId ?? '',
+    reasonLabel(reasonOf(entry)),
+    shortHolder(entry.holderId ?? ''),
     entry.txPathId ?? '',
     entry.detail ?? '',
   ];

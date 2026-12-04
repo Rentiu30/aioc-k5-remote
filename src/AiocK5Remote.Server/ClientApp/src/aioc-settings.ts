@@ -224,12 +224,17 @@ export class AiocSettingsView {
           box.checked = names.has(box.value);
           box.disabled = definition.kind === 'ptt' && sourceBoxDisabled(box.value, box.checked, this.refused);
           box.title = box.disabled ? 'Refused for this radio profile' : '';
+          // Refused sources look refused (dim, struck through), not like an editable box.
+          box.closest('label')?.classList.toggle('refused', box.disabled);
         }
         const note = this.fields.querySelector<HTMLElement>(`[data-refused-note="${definition.field}"]`);
         if (note !== null) {
+          // The same reason applies to PTT1 and PTT2: the full text once (under PTT1), a short pointer under PTT2.
+          const first = definition.field === 'ptt1Source';
           note.hidden = this.refused.length === 0;
           note.textContent = this.refused.length === 0 ? ''
-            : `Refused for this radio profile: ${this.refused.join(', ')}. ${this.refusedReason}`;
+            : first ? `Refused for this radio profile (PTT1 and PTT2): ${this.refused.join(', ')}. ${this.refusedReason}`
+            : `Refused: ${this.refused.join(', ')} (see PTT1).`;
         }
       } else {
         const input = this.fields.querySelector<HTMLInputElement>(`input[data-field="${definition.field}"]`)!;
@@ -267,7 +272,8 @@ export class AiocSettingsView {
       this.result.textContent = `Not written: ${what} refused for this radio profile. ${this.refusedReason}`;
       return;
     }
-    const lines = describeChanges(this.settings, changes, this.refused);
+    const labels = Object.fromEntries(FIELDS.map((definition) => [definition.field, definition.label]));
+    const lines = describeChanges(this.settings, changes, this.refused, labels);
     if (lines.length === 0) {
       this.result.textContent = 'Nothing changed.';
       return;

@@ -49,4 +49,10 @@ public enum TxAuditKind
 
     /// <summary>A backup (or uploaded image) was restored to the radio memory and verified; the detail lists the regions.</summary>
     MemoryRestored,
+
+    /// <summary>The radio refused a granted key (it did not transmit); the detail says what the display showed.</summary>
+    RadioRefused,
+
+    /// <summary>An operator deleted a stored radio memory backup; the detail names it.</summary>
+    MemoryBackupDeleted,
 }

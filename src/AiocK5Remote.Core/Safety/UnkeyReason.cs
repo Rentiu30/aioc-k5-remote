@@ -32,4 +32,10 @@ public enum UnkeyReason
 
     /// <summary>The radio's transmit frequency left the band allow-list while keyed.</summary>
     BandViolation,
+
+    /// <summary>
+    /// The radio did not transmit after the PTT key: it showed a refusal such as TX DISABLE, or no TX indicator arrived
+    /// in time.
+    /// </summary>
+    RadioRefused,
 }

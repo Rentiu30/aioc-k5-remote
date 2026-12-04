@@ -10,4 +10,5 @@ namespace AiocK5Remote.Server.Safety;
 /// <param name="DeadManTimeout">The dead-man timeout.</param>
 /// <param name="MaxTransmissionDuration">The hard transmission time-out.</param>
 /// <param name="TimeoutCoolDown">The cool-down after a time-out.</param>
-internal sealed record TxGuardTuning(TimeSpan? DeadManTimeout = null, TimeSpan? MaxTransmissionDuration = null, TimeSpan? TimeoutCoolDown = null);
+/// <param name="RadioConfirmTimeout">How long the TX coordinator waits for the radio to show it transmits (the guard ignores it).</param>
+internal sealed record TxGuardTuning(TimeSpan? DeadManTimeout = null, TimeSpan? MaxTransmissionDuration = null, TimeSpan? TimeoutCoolDown = null, TimeSpan? RadioConfirmTimeout = null);

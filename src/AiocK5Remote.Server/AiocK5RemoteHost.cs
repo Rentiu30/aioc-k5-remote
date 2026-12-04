@@ -56,7 +56,7 @@ internal static class AiocK5RemoteHost
         services.AddOptions<AiocK5RemoteOptions>().BindConfiguration(AiocK5RemoteOptions.SectionName).ValidateOnStart();
         services.AddSingleton<IValidateOptions<AiocK5RemoteOptions>, AiocK5RemoteOptionsValidator>();
         services.TryAddSingleton(TimeProvider.System);
-        services.TryAddSingleton(new SimulatedRadioOptions());
+        services.TryAddSingleton(new SimulatedRadioOptions { InteractiveMainScreen = true });
         services.TryAddSingleton(new QuanshengMirrorOptions());
         services.AddSingleton(sp => DataDirectory.Resolve(
             sp.GetRequiredService<IOptions<AiocK5RemoteOptions>>().Value.DataDirectory,
@@ -118,6 +118,8 @@ internal static class AiocK5RemoteHost
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(TxGuard)),
             sp.GetService<TxGuardTuning>()));
+        services.AddSingleton<RadioMemoryChannels>();
+        services.AddSingleton<TxFrequencyResolver>();
         services.AddSingleton<TxCoordinator>();
         services.AddHealthChecks().AddCheck<TxGuardHealthCheck>("tx-guard");
 
@@ -137,6 +139,7 @@ internal static class AiocK5RemoteHost
         // Radio memory (EEPROM backups, settings, channels) and the scan activity log.
         services.AddSingleton<EepromBackupStore>();
         services.AddSingleton<RadioMemoryService>();
+        services.AddHostedService<MemoryRestoreService>();
         services.AddSingleton<ScanActivityLog>();
     }
 

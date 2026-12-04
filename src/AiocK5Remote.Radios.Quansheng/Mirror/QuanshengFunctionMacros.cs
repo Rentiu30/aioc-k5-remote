@@ -27,7 +27,9 @@ public sealed record QuanshengFunctionMacro(RadioFunction Function, IReadOnlyLis
 /// aioc-k5-remote never switches it on. F+5 is absent too: QuanshengDock 0.32.21q is built with NOAA and the spectrum
 /// view compiled out (<c>ENABLE_NOAA=0</c>, <c>ENABLE_SPECTRUM=0</c>), so F then 5 only beeps (a long press of 5
 /// toggles the scan list, which is not an F-function). No macro presses <see cref="QuanshengKey.Key5"/>,
-/// <see cref="QuanshengKey.Key7"/> or <see cref="QuanshengKey.Ptt"/>.
+/// <see cref="QuanshengKey.Key7"/> or <see cref="QuanshengKey.Ptt"/>. The scan is the long press of * without F
+/// (<c>ACTION_Scan</c>, <c>app/main.c:598-607</c>): a channel scan in MR, a frequency scan in VFO; F then * is the
+/// CTCSS/DCS code scanner (<c>app/main.c:639-655</c>).
 /// </remarks>
 public static class QuanshengFunctionMacros
 {
@@ -42,7 +44,10 @@ public static class QuanshengFunctionMacros
         FPlus("reverse", "REV", "F+8: reverse the repeater offset.", QuanshengKey.Key8),
         FPlus("call", "CALL", "F+9: recall the call channel.", QuanshengKey.Key9),
         FPlus("fm", "FM", "F+0: FM broadcast radio.", QuanshengKey.Key0),
-        FPlus("scan", "SCAN", "F+*: start or stop the scan.", QuanshengKey.Star),
+        new(
+            new RadioFunction("scan", "SCAN", "Long press *: start the scan (channels in MR, frequencies in VFO); EXIT stops it."),
+            [new QuanshengMacroStep(QuanshengKey.Star, LongPress: true)]),
+        FPlus("code-scan", "CODE SCAN", "F+*: CTCSS/DCS code scanner; EXIT leaves it.", QuanshengKey.Star),
         new(
             new RadioFunction("lock", "LOCK", "Long press F: lock or unlock the keypad."),
             [new QuanshengMacroStep(QuanshengKey.F, LongPress: true)]),

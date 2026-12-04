@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Laurentiu Nitu (YO8CZO)
 
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Text;
 using AiocK5Remote.Radios.Quansheng.Eeprom;
 using AiocK5Remote.Radios.Quansheng.Protocol;
@@ -49,6 +50,15 @@ public sealed class QuanshengFirmwareModel
     private Sweep? _sweep;
     private DateTimeOffset _serialConfigUntil = DateTimeOffset.MinValue;
 
+    // Interactive main screen: the key pressed (held) and since when, whether that press was dropped, and when the
+    // VFO state text was set (the firmware clears it after 2.5 s, vfo_state_resume_countdown_500ms, misc.c).
+    private readonly QuanshengSimulatedMainScreen? _interactive;
+    private QuanshengKey? _pressedKey;
+    private DateTimeOffset _pressedAt;
+    private bool _pressIgnored;
+    private DateTimeOffset _vfoStateAt;
+    private static readonly TimeSpan VfoStateResume = TimeSpan.FromMilliseconds(2500);
+
     /// <summary>Create a model.</summary>
     /// <param name="options">Start-up state; <see langword="null"/> for the defaults.</param>
     /// <exception cref="ArgumentException">The options are invalid.</exception>
@@ -64,7 +74,20 @@ public sealed class QuanshengFirmwareModel
         }
 
         RemoteUiEnabled = _options.RemoteUiAtBoot;
+        if (_options.InteractiveMainScreen)
+        {
+            _interactive = new QuanshengSimulatedMainScreen(_eeprom, _options.Time);
+        }
     }
+
+    /// <summary>
+    /// Gets the interactive main screen (both slots, scan, scanner, FM, key lock, menu) when
+    /// <see cref="QuanshengSimulatorOptions.InteractiveMainScreen"/> is on, otherwise <see langword="null"/>.
+    /// </summary>
+    public QuanshengSimulatedMainScreen? InteractiveScreen => _interactive;
+
+    /// <summary>Gets the number of key presses dropped by <see cref="QuanshengSimulatorOptions.IgnoreKeys"/>.</summary>
+    public int KeysIgnored { get; private set; }
 
     /// <summary>Gets the session timestamp from the last Hello (0 before the first one).</summary>
     public uint SessionTimestamp { get; private set; }
@@ -87,6 +110,18 @@ public sealed class QuanshengFirmwareModel
 
     /// <summary>Gets a value indicating whether the radio transmits because PTT (key 16) is held outside XVFO.</summary>
     public bool IsTransmitting { get; private set; }
+
+    /// <summary>
+    /// Gets the main VFO set by <see cref="ShowMainVfo"/>, or <see langword="null"/> (the default): then PTT keeps the
+    /// simple model (any PTT press outside XVFO and the serial-config window transmits).
+    /// </summary>
+    public QuanshengSimulatedVfo? MainVfo { get; private set; }
+
+    /// <summary>Gets the VFO state text drawn instead of the frequency (for example <c>TX DISABLE</c>), or <see langword="null"/>.</summary>
+    public string? VfoState { get; private set; }
+
+    /// <summary>Gets the number of PTT presses the radio refused with <c>TX DISABLE</c> (<see cref="MainVfo"/> only).</summary>
+    public int TxRefusals { get; private set; }
 
     /// <summary>Gets a value indicating whether a spectrum sweep (0x0808) runs.</summary>
     public bool IsSweepActive => _sweep is not null;
@@ -318,8 +353,10 @@ public sealed class QuanshengFirmwareModel
     }
 
     /// <summary>
-    /// Emit a fixed scripted main screen: a status bar (no flags), the frequency <c>145.500</c> (type 3), the
-    /// small text <c>VFO A</c> (type 1), the VFO marker (type 7) and an S-meter at S5 (type 8).
+    /// Emit a fixed scripted main screen with VFO A on <c>145.500</c> FM as the main VFO, at the positions of the real
+    /// 0.32.21q redraw (<c>ui/main.c:418-631</c>): a status bar (no flags), the main VFO marker on line 1 (type 7), the
+    /// VFO label <c>F3</c> (band 3) at x 2 and the 10 Hz digits <c>00</c> at x 113 on line 1 (type 1), the frequency
+    /// <c>145.500</c> at x 32 on line 0 (type 3), and an S-meter at S5 (type 8).
     /// </summary>
     /// <returns>The elements, or an empty array when the UI stream is off, in XVFO, or while a sweep runs.</returns>
     public byte[] EmitHomeScreen()
@@ -331,10 +368,11 @@ public sealed class QuanshengFirmwareModel
 
         var output = new List<byte>();
         AppendStatusBar(output, 0, 0, 0, _options.BatteryVoltage10mV);
-        AppendUiElement(output, QuanshengUiElementType.Frequency, 0x20, 0x01, 0x01, Encoding.ASCII.GetBytes("145.500"));
-        AppendUiElement(output, QuanshengUiElementType.SmallText, 0x02, 0x00, 0x07, Encoding.ASCII.GetBytes("VFO A"));
-        AppendUiElement(output, QuanshengUiElementType.VfoMarker, 0x01, 0x01, 0x00, []);
-        AppendUiElement(output, QuanshengUiElementType.SMeter, 0x05, 0x00, 0x00, []);
+        AppendUiElement(output, QuanshengUiElementType.VfoMarker, 1, 1, 0, []);
+        AppendUiElement(output, QuanshengUiElementType.SmallText, 2, 1, 6, Encoding.ASCII.GetBytes("F3"));
+        AppendUiElement(output, QuanshengUiElementType.SmallText, 113, 1, 6, Encoding.ASCII.GetBytes("00"));
+        AppendUiElement(output, QuanshengUiElementType.Frequency, 32, 0, 0, Encoding.ASCII.GetBytes("145.500"));
+        AppendUiElement(output, QuanshengUiElementType.SMeter, 5, 0, 0, []);
         return [.. output];
     }
 
@@ -365,6 +403,178 @@ public sealed class QuanshengFirmwareModel
         AppendVfo(output, line: 0, vfoA, smallA, aIsMain);
         AppendVfo(output, line: 4, vfoB, smallB, !aIsMain);
         return [.. output];
+    }
+
+    /// <summary>
+    /// Show a main VFO (frequency mode or a memory channel in one of the channel display modes) on VFO A, the main
+    /// VFO, and clear any VFO state text. From now on PTT follows the firmware: a scan is stopped without TX, a locked
+    /// TX frequency or a modulation other than FM is refused with <c>TX DISABLE</c>, otherwise the radio transmits.
+    /// </summary>
+    /// <param name="vfo">The VFO.</param>
+    /// <returns>The redrawn main screen, or an empty array when the UI stream is off, in XVFO, or while a sweep runs.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="vfo"/> is <see langword="null"/>.</exception>
+    public byte[] ShowMainVfo(QuanshengSimulatedVfo vfo)
+    {
+        ArgumentNullException.ThrowIfNull(vfo);
+        MainVfo = vfo;
+        VfoState = null;
+        var output = new List<byte>();
+        AppendMainScreen(output);
+        return [.. output];
+    }
+
+    /// <summary>
+    /// Emit the status bar and the current screen of the interactive main screen (the periodic redraw of the firmware).
+    /// </summary>
+    /// <returns>
+    /// The elements, or an empty array when <see cref="QuanshengSimulatorOptions.InteractiveMainScreen"/> is off, the UI
+    /// stream is off, in XVFO, or while a sweep runs.
+    /// </returns>
+    public byte[] EmitInteractiveScreen()
+    {
+        var output = new List<byte>();
+        AppendInteractiveScreen(output);
+        return [.. output];
+    }
+
+    /// <summary>
+    /// Emit a status bar of the interactive main screen: TX flag while transmitting, else the RX flag, and the FM, key-lock,
+    /// F and scan indicators of the current state (<c>ui/status.c:40-131</c>).
+    /// </summary>
+    /// <param name="batteryVoltage10mV">Battery voltage in 10 mV units.</param>
+    /// <returns>The elements, or an empty array when the interactive screen is off or no UI can be emitted.</returns>
+    public byte[] EmitInteractiveStatusBar(ushort batteryVoltage10mV)
+    {
+        if (_interactive is null || !CanEmitUi(xvfoType: false))
+        {
+            return [];
+        }
+
+        var output = new List<byte>();
+        AppendInteractiveStatusBar(output, IsTransmitting, batteryVoltage10mV);
+        return [.. output];
+    }
+
+    private void AppendInteractiveStatusBar(List<byte> output, bool transmitting, ushort batteryVoltage10mV)
+    {
+        var (v1, v2) = _interactive!.StatusFlags;
+        AppendStatusBar(output, (byte)(v1 | (transmitting ? TxStatusFlag : 0x02)), v2, _interactive.ScanCharacter, batteryVoltage10mV);
+    }
+
+    private void AppendInteractiveScreen(List<byte> output)
+    {
+        if (_interactive is null || !CanEmitUi(xvfoType: false))
+        {
+            return;
+        }
+
+        if (VfoState is not null && _options.Time.GetUtcNow() - _vfoStateAt >= VfoStateResume)
+        {
+            VfoState = null;
+        }
+
+        AppendInteractiveStatusBar(output, IsTransmitting, _options.BatteryVoltage10mV);
+        _interactive.AppendScreen(output, IsTransmitting, VfoState);
+    }
+
+    /// <summary>A PTT status bar: unchanged for the scripted screens, with the interactive indicators otherwise.</summary>
+    private void AppendPttStatusBar(List<byte> output, bool transmitting)
+    {
+        if (_interactive is null)
+        {
+            AppendStatusBar(output, transmitting ? TxStatusFlag : (byte)0, 0, 0, _options.BatteryVoltage10mV);
+        }
+        else
+        {
+            AppendInteractiveStatusBar(output, transmitting, _options.BatteryVoltage10mV);
+        }
+    }
+
+    /// <summary>
+    /// Key handling with the interactive main screen: PTT (and any key while transmitting) follows
+    /// <see cref="KeyPressOnMainVfo"/> on the main slot; every other key is handled when it is let go, with the hold time
+    /// measured by <see cref="QuanshengSimulatorOptions.Time"/>, and the screen is redrawn.
+    /// </summary>
+    private void KeyPressInteractive(byte key, bool click, List<byte> output)
+    {
+        var screen = _interactive!;
+        var now = _options.Time.GetUtcNow();
+        if (key == QuanshengProtocol.KeyReleaseCode)
+        {
+            var pressed = _pressedKey;
+            bool ignored = _pressIgnored;
+            _pressedKey = null;
+            _pressIgnored = false;
+            if (pressed == QuanshengKey.Ptt || IsTransmitting)
+            {
+                PttInteractive(output);
+                return;
+            }
+
+            if (pressed is { } released && !ignored)
+            {
+                screen.HandleKey(released, now - _pressedAt);
+                AppendInteractiveScreen(output);
+            }
+
+            return;
+        }
+
+        var code = (QuanshengKey)key;
+        if (code == QuanshengKey.Ptt)
+        {
+            // PTT is never dropped by IgnoreKeys.
+            _pressedKey = click ? null : QuanshengKey.Ptt;
+            _pressIgnored = false;
+            PttInteractive(output);
+            return;
+        }
+
+        if (IsTransmitting)
+        {
+            // Another key replaces the held PTT: TX ends like in the scripted model.
+            _pressedKey = null;
+            PttInteractive(output);
+            return;
+        }
+
+        if (_options.IgnoreKeys?.Invoke(code) == true)
+        {
+            KeysIgnored++;
+            _pressedKey = click ? null : code;
+            _pressIgnored = !click;
+            return;
+        }
+
+        if (_pressedKey is { } previous && !_pressIgnored && previous != QuanshengKey.Ptt)
+        {
+            // A new key while one is held: the firmware lets the previous one go first (app/app.c:1055-1056).
+            screen.HandleKey(previous, now - _pressedAt);
+        }
+
+        if (click)
+        {
+            _pressedKey = null;
+            screen.HandleKey(code, TimeSpan.Zero);
+            AppendInteractiveScreen(output);
+            return;
+        }
+
+        _pressedKey = code;
+        _pressedAt = now;
+        _pressIgnored = false;
+    }
+
+    private void PttInteractive(List<byte> output)
+    {
+        var screen = _interactive!;
+        if (HeldKey == QuanshengKey.Ptt)
+        {
+            screen.ClearInputForPtt(); // app/generic.c:110
+        }
+
+        MainVfo = screen.MainAsVfo();
+        KeyPressOnMainVfo(output);
     }
 
     /// <summary>Emit an FSK FIFO element (type 9): the 64-bit value as 8 little-endian bytes.</summary>
@@ -540,6 +750,9 @@ public sealed class QuanshengFirmwareModel
         // The firmware sets the flag after sending the version.
         RemoteUiEnabled = SessionTimestamp == QuanshengProtocol.DockSessionTimestamp;
         StartSerialConfig(output);
+
+        // The interactive screen is drawn as soon as the dock stream is on.
+        AppendInteractiveScreen(output);
     }
 
     private void ReadEeprom(byte[] command, List<byte> output)
@@ -663,7 +876,7 @@ public sealed class QuanshengFirmwareModel
             IsTransmitting = false;
             if (CanEmitUi(xvfoType: false))
             {
-                AppendStatusBar(output, 0, 0, 0, _options.BatteryVoltage10mV);
+                AppendPttStatusBar(output, transmitting: false);
             }
         }
     }
@@ -679,6 +892,17 @@ public sealed class QuanshengFirmwareModel
         }
 
         HeldKey = click || key == QuanshengProtocol.KeyReleaseCode ? null : (QuanshengKey)key;
+        if (_interactive is not null && !IsXvfo)
+        {
+            KeyPressInteractive(key, click, output);
+            return;
+        }
+
+        if (MainVfo is not null && !IsXvfo)
+        {
+            KeyPressOnMainVfo(output);
+            return;
+        }
 
         // Keys are only processed by the main loop, which does not run in XVFO. While the serial-config window is
         // open the firmware treats PTT as released (app.c:1018-1031, radio.c:970); the model does not start TX
@@ -699,6 +923,199 @@ public sealed class QuanshengFirmwareModel
             output.AddRange(EmitVfoScreen("145.500", "00", "433.500", "00", aIsMain: true));
         }
     }
+
+    /// <summary>
+    /// PTT handling with a main VFO shown, following <c>GENERIC_Key_PTT</c> (<c>app/generic.c:108-235</c>) and
+    /// <c>RADIO_PrepareTX</c> (<c>radio.c:939-1021</c>). The refusal state text stays until the next
+    /// <see cref="ShowMainVfo"/> or a granted TX (the firmware clears it after 2.5 s).
+    /// </summary>
+    private void KeyPressOnMainVfo(List<byte> output)
+    {
+        bool pttHeld = HeldKey == QuanshengKey.Ptt;
+        if (pttHeld && !IsTransmitting)
+        {
+            if (IsSerialConfigActive)
+            {
+                // Treated as a release (app/generic.c:112): nothing happens and nothing is drawn.
+                return;
+            }
+
+            if (MainVfo!.Scanning)
+            {
+                // A scan stops and TX is cancelled (app/generic.c:155-159): no TX, no state text.
+                MainVfo = MainVfo with { Scanning = false };
+                if (_interactive is not null)
+                {
+                    // The scan indicator goes with the scan (gUpdateStatus).
+                    _interactive.StopScanForPtt();
+                    if (CanEmitUi(xvfoType: false))
+                    {
+                        AppendInteractiveStatusBar(output, transmitting: false, _options.BatteryVoltage10mV);
+                    }
+                }
+
+                AppendMainScreen(output);
+                return;
+            }
+
+            if (MainVfo.TxLocked || MainVfo.Modulation != QuanshengModulation.Fm)
+            {
+                // TX frequency not allowed, or not FM without ENABLE_TX_WHEN_AM (radio.c:963-987).
+                VfoState = "TX DISABLE";
+                _vfoStateAt = _options.Time.GetUtcNow();
+                TxRefusals++;
+                AppendMainScreen(output);
+                return;
+            }
+
+            IsTransmitting = true;
+            VfoState = null;
+            if (CanEmitUi(xvfoType: false))
+            {
+                // FUNCTION_Transmit redraws the main screen at once; the status bar follows (functions.c:181-183).
+                AppendMainScreen(output);
+                AppendPttStatusBar(output, transmitting: true);
+            }
+
+            return;
+        }
+
+        if (!pttHeld && IsTransmitting)
+        {
+            IsTransmitting = false;
+            if (CanEmitUi(xvfoType: false))
+            {
+                AppendPttStatusBar(output, transmitting: false);
+                AppendMainScreen(output);
+            }
+
+            return;
+        }
+
+        if (_options.RedrawOnKey && HeldKey is null && KeyPressesReceived > _options.KeysBeforeRedraw)
+        {
+            AppendMainScreen(output);
+        }
+    }
+
+    /// <summary>
+    /// The main screen with <see cref="MainVfo"/> on VFO A (firmware line 0, the main VFO) and a fixed VFO B, drawn at the
+    /// positions of <c>ui/main.c:416-718</c>.
+    /// </summary>
+    private void AppendMainScreen(List<byte> output)
+    {
+        if (_interactive is not null)
+        {
+            // Both slots from the interactive state instead of MainVfo on A and a fixed B.
+            if (CanEmitUi(xvfoType: false))
+            {
+                _interactive.AppendScreen(output, IsTransmitting, VfoState);
+            }
+
+            return;
+        }
+
+        if (MainVfo is not { } vfo || !CanEmitUi(xvfoType: false))
+        {
+            return;
+        }
+
+        const byte line = 0;
+        const byte small = 6;
+        const byte big = 8;
+        AppendUiElement(output, QuanshengUiElementType.ClearLines, 1, 7, 0, []);
+        AppendUiElement(output, QuanshengUiElementType.VfoMarker, line + 1, 1, 0, []);
+        if (IsTransmitting)
+        {
+            AppendText(output, QuanshengUiElementType.SmallBoldText, 14, line, small, "TX");
+        }
+
+        string label = vfo.ChannelLabelOverride
+            ?? (vfo.Channel is { } channel
+                ? string.Create(CultureInfo.InvariantCulture, $"M{channel + 1}")
+                : string.Create(CultureInfo.InvariantCulture, $"F{QuanshengBands.GetBand(vfo.RxFrequency10Hz) + 1}"));
+        AppendText(output, QuanshengUiElementType.SmallText, 2, line + 1, small, label);
+        uint shown = vfo.Shown10Hz(IsTransmitting);
+        string full = string.Create(CultureInfo.InvariantCulture, $"{shown / 100_000,3}.{shown % 100_000:D5}");
+        string channelNumber = string.Create(CultureInfo.InvariantCulture, $"CH-{(vfo.Channel ?? 0) + 1:D3}");
+        if (VfoState is { } state)
+        {
+            AppendText(output, QuanshengUiElementType.BigText, 31, line, big, state);
+        }
+        else if (vfo.Channel is null || vfo.DisplayMode == QuanshengChannelDisplayMode.Frequency)
+        {
+            AppendText(output, QuanshengUiElementType.SmallText, 113, line + 1, small, full[7..]);
+            AppendText(output, QuanshengUiElementType.Frequency, 32, line, 0, full[..7]);
+        }
+        else if (vfo.DisplayMode == QuanshengChannelDisplayMode.ChannelNumber)
+        {
+            AppendText(output, QuanshengUiElementType.BigText, 32, line, big, channelNumber);
+        }
+        else
+        {
+            string name = vfo.Name.Length > 0 ? vfo.Name : channelNumber;
+            if (vfo.DisplayMode == QuanshengChannelDisplayMode.Name)
+            {
+                AppendText(output, QuanshengUiElementType.BigText, 32, line, big, name);
+            }
+            else
+            {
+                AppendText(output, QuanshengUiElementType.SmallBoldText, 36, line, small, name);
+                AppendText(
+                    output,
+                    QuanshengUiElementType.SmallText,
+                    36,
+                    line + 1,
+                    small,
+                    string.Create(CultureInfo.InvariantCulture, $"{shown / 100_000:D3}.{shown % 100_000:D5}"));
+            }
+        }
+
+        string modulation = vfo.Modulation switch
+        {
+            QuanshengModulation.Fm => vfo.TxTone switch
+            {
+                QuanshengToneType.Ctcss => "CT",
+                QuanshengToneType.Dcs => "DCS",
+                QuanshengToneType.DcsInverted => "DCR",
+                _ => string.Empty,
+            },
+            QuanshengModulation.Am => "AM",
+            QuanshengModulation.Usb => "USB",
+            QuanshengModulation.Byp => "BYP",
+            _ => "RAW",
+        };
+        AppendText(output, QuanshengUiElementType.SmallText, 128 + 24, line + 1, small, modulation);
+        if (VfoState is null)
+        {
+            AppendText(output, QuanshengUiElementType.SmallText, 128 + 46, line + 1, small, vfo.Power switch
+            {
+                QuanshengPower.Mid => "M",
+                QuanshengPower.High => "H",
+                _ => "L",
+            });
+        }
+
+        if (vfo.TxConfig10Hz != vfo.RxFrequency10Hz)
+        {
+            AppendText(output, QuanshengUiElementType.SmallText, 128 + 54, line + 1, small, vfo.OffsetDirection == QuanshengOffsetDirection.Minus ? "-" : "+");
+        }
+
+        if (vfo.Reverse)
+        {
+            AppendText(output, QuanshengUiElementType.SmallText, 128 + 62, line + 1, small, "R");
+        }
+
+        if (vfo.Narrow)
+        {
+            AppendText(output, QuanshengUiElementType.SmallText, 128 + 70, line + 1, small, "N");
+        }
+
+        AppendVfo(output, line: 4, "433.500", "00", main: false);
+    }
+
+    private static void AppendText(List<byte> output, QuanshengUiElementType type, int x, int line, byte width, string text) =>
+        AppendUiElement(output, type, (byte)x, (byte)line, width, Encoding.ASCII.GetBytes(text));
 
     private void StartSweep(byte[] command)
     {

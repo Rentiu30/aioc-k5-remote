@@ -10,7 +10,8 @@ namespace AiocK5Remote.Server.Memory;
 
 /// <summary>
 /// Records receive activity from the mirrored display: an entry opens when the status bar's RX flag rises and closes
-/// when it falls, when the frequency or label changes while receiving (a scan moved on), or when the link is lost. Each
+/// when it falls, when a different frequency or label is shown while receiving (a scan moved on; a value that is only
+/// missing while the screen is redrawn is not a change), or when the link is lost. Each
 /// entry has the start time, the frequency, the label on the active VFO row, the matching memory channel, whether the
 /// radio showed a scan indicator, and the peak S-level. The newest <see cref="Capacity"/> entries are kept in memory.
 /// </summary>
@@ -36,7 +37,7 @@ internal sealed class ScanActivityLog : IDisposable
     public ScanActivityLog(RadioHost radio, RadioMemoryService memory, TimeProvider time)
         : this(
             radio?.Mirror,
-            () => radio!.FrequencySource?.TxFrequencyHz,
+            () => radio!.QuanshengDriver?.ActiveVfo?.FrequencyHz,
             () => radio!.QuanshengDriver?.ActiveDisplayLabel,
             (hz, label) => memory!.MatchChannel(hz, label),
             time)
@@ -111,7 +112,7 @@ internal sealed class ScanActivityLog : IDisposable
         var signal = state.Signal;
         lock (_gate)
         {
-            if (_open is not null && (!receiving || _open.FrequencyHz != frequency || !string.Equals(_open.Label, label, StringComparison.Ordinal)))
+            if (_open is not null && (!receiving || MovedOn(_open, frequency, label)))
             {
                 _open.End = now;
                 _open = null;
@@ -122,7 +123,11 @@ internal sealed class ScanActivityLog : IDisposable
                 return;
             }
 
-            if (_open is null)
+            if (_open is not null)
+            {
+                Complete(_open, frequency, label);
+            }
+            else
             {
                 var channel = _match(frequency, label);
                 _open = new Entry(now, frequency, label, channel);
@@ -151,6 +156,62 @@ internal sealed class ScanActivityLog : IDisposable
         }
     }
 
+    /// <summary>
+    /// Whether the display shows a different signal than the open entry. Every redraw of the main screen starts by clearing
+    /// the VFO rows and then draws the marker, frequency and label one element at a time (<c>ui/helper.c:268-271</c>), so
+    /// while the RX flag stays set the frequency and label are briefly missing. A missing value is therefore not a change:
+    /// only a different non-null frequency or label is, or a reading that shares no shown value with the entry.
+    /// </summary>
+    private static bool MovedOn(Entry open, long? frequency, string? label)
+    {
+        if (frequency is null && label is null)
+        {
+            return false;
+        }
+
+        if (open.FrequencyHz is null && open.Label is null)
+        {
+            return false;
+        }
+
+        bool frequencyDiffers = frequency is not null && open.FrequencyHz is not null && frequency != open.FrequencyHz;
+        bool labelDiffers = label is not null && open.Label is not null && !string.Equals(label, open.Label, StringComparison.Ordinal);
+        if (frequencyDiffers || labelDiffers)
+        {
+            return true;
+        }
+
+        bool frequencyAgrees = frequency is not null && frequency == open.FrequencyHz;
+        bool labelAgrees = label is not null && string.Equals(label, open.Label, StringComparison.Ordinal);
+        return !frequencyAgrees && !labelAgrees;
+    }
+
+    /// <summary>
+    /// Fill in a frequency or label the open entry did not have yet (it opened while the screen was redrawn), and find its
+    /// memory channel when none matched so far.
+    /// </summary>
+    private void Complete(Entry open, long? frequency, string? label)
+    {
+        bool completed = false;
+        if (open.FrequencyHz is null && frequency is not null)
+        {
+            open.FrequencyHz = frequency;
+            completed = true;
+        }
+
+        if (open.Label is null && label is not null)
+        {
+            open.Label = label;
+            completed = true;
+        }
+
+        // Also match again while no channel matched: the memory may be read while the entry is still receiving.
+        if ((completed || open.Channel is null) && (open.FrequencyHz is not null || open.Label is not null))
+        {
+            open.Channel = _match(open.FrequencyHz, open.Label);
+        }
+    }
+
     private void OnStateChanged(object? sender, EventArgs e) => Observe();
 
     private sealed class Entry(DateTimeOffset start, long? frequencyHz, string? label, QuanshengChannel? channel)
@@ -159,11 +220,11 @@ internal sealed class ScanActivityLog : IDisposable
 
         public DateTimeOffset? End { get; set; }
 
-        public long? FrequencyHz { get; } = frequencyHz;
+        public long? FrequencyHz { get; set; } = frequencyHz;
 
-        public string? Label { get; } = label;
+        public string? Label { get; set; } = label;
 
-        public QuanshengChannel? Channel { get; } = channel;
+        public QuanshengChannel? Channel { get; set; } = channel;
 
         public bool Scanning { get; set; }
 

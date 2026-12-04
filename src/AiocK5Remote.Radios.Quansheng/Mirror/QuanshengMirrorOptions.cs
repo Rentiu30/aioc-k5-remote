@@ -84,11 +84,38 @@ public sealed class QuanshengMirrorOptions
     /// </summary>
     public TimeSpan SerialConfigHoldOff { get; init; } = TimeSpan.FromSeconds(6.5);
 
+    /// <summary>
+    /// Gets how long a direct control (<see cref="QuanshengMirrorDriver.ExecuteControlAsync"/>) waits for the display to
+    /// show the result of its keys before it counts the attempt as failed. A real capture measured about 50 ms from a key
+    /// frame to the redraw it caused; the firmware redraws at once on a key (<c>gUpdateDisplay</c>). Default: 1.5 s.
+    /// </summary>
+    public TimeSpan ControlVerifyTimeout { get; init; } = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>
+    /// Gets how many times a direct control sends its keys before it gives up (the first attempt included; before a
+    /// retry a long EXIT clears a half-typed entry or a pending F). Default: 3.
+    /// </summary>
+    public int ControlAttempts { get; init; } = 3;
+
+    /// <summary>
+    /// Gets how long the display must keep showing the goal of a direct control before it counts as reached, so a redraw
+    /// still in progress is not taken for the result. Default: 150 ms.
+    /// </summary>
+    public TimeSpan ControlSettleTime { get; init; } = TimeSpan.FromMilliseconds(150);
+
+    /// <summary>
+    /// Gets how long the UI stream must stay quiet before a full redraw in progress (ClearLines of rows 1-7 and the
+    /// slots drawn after it) counts as complete. Until then viewers keep the last complete frame
+    /// (<see cref="QuanshengLcdModel.FrameOpen"/>). The firmware draws slot B 10-16 ms after slot A. Default: 40 ms.
+    /// </summary>
+    public TimeSpan FrameQuietTime { get; init; } = TimeSpan.FromMilliseconds(40);
+
     /// <summary>Check the settings.</summary>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <see cref="RedrawKeyGap"/> or <see cref="SerialConfigHoldOff"/> is negative, another duration is zero or
-    /// negative, <see cref="MaxRedrawRecoveryAttempts"/> or <see cref="EepromRetries"/> is negative, or
-    /// <see cref="ReconnectInitialDelay"/> is longer than <see cref="ReconnectMaxDelay"/>.
+    /// <see cref="RedrawKeyGap"/>, <see cref="SerialConfigHoldOff"/> or <see cref="ControlSettleTime"/> is negative,
+    /// another duration (<see cref="FrameQuietTime"/> included) is zero or negative, <see cref="MaxRedrawRecoveryAttempts"/> or <see cref="EepromRetries"/> is
+    /// negative, <see cref="ControlAttempts"/> is below 1, or <see cref="ReconnectInitialDelay"/> is longer than
+    /// <see cref="ReconnectMaxDelay"/>.
     /// </exception>
     public void Validate()
     {
@@ -111,5 +138,9 @@ public sealed class QuanshengMirrorOptions
         ArgumentOutOfRangeException.ThrowIfNegative(EepromRetries, nameof(EepromRetries));
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(EepromFrameGap, TimeSpan.Zero, nameof(EepromFrameGap));
         ArgumentOutOfRangeException.ThrowIfLessThan(SerialConfigHoldOff, TimeSpan.Zero, nameof(SerialConfigHoldOff));
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ControlVerifyTimeout, TimeSpan.Zero, nameof(ControlVerifyTimeout));
+        ArgumentOutOfRangeException.ThrowIfLessThan(ControlAttempts, 1, nameof(ControlAttempts));
+        ArgumentOutOfRangeException.ThrowIfLessThan(ControlSettleTime, TimeSpan.Zero, nameof(ControlSettleTime));
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(FrameQuietTime, TimeSpan.Zero, nameof(FrameQuietTime));
     }
 }

@@ -112,6 +112,7 @@ internal sealed class RadioMemoryService
     private DateTimeOffset _readUtc;
     private bool _uncertain;
     private IReadOnlyList<QuanshengChannel>? _channels;
+    private readonly RadioMemoryChannels _published;
     private MemoryProgressDto? _progress;
     private MemoryWriteResultDto? _lastWrite;
     private MemoryPowerCycleDto? _powerCycle;
@@ -123,7 +124,8 @@ internal sealed class RadioMemoryService
     /// <param name="audit">The audit sink.</param>
     /// <param name="time">Clock.</param>
     /// <param name="logger">Logger.</param>
-    public RadioMemoryService(RadioHost radio, TxCoordinator tx, EepromBackupStore store, ITxAuditSink audit, TimeProvider time, ILogger<RadioMemoryService> logger)
+    /// <param name="channels">Where the decoded channels of each read or write are published for the TX path.</param>
+    public RadioMemoryService(RadioHost radio, TxCoordinator tx, EepromBackupStore store, ITxAuditSink audit, TimeProvider time, ILogger<RadioMemoryService> logger, RadioMemoryChannels channels)
     {
         ArgumentNullException.ThrowIfNull(radio);
         ArgumentNullException.ThrowIfNull(tx);
@@ -131,12 +133,66 @@ internal sealed class RadioMemoryService
         ArgumentNullException.ThrowIfNull(audit);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(channels);
         _radio = radio;
         _tx = tx;
         _store = store;
         _audit = audit;
         _time = time;
         _logger = logger;
+        _published = channels;
+    }
+
+    /// <summary>
+    /// Publish the current channels for the TX path and keep the image on disk for the next start; called under
+    /// <c>_gate</c> right after they change.
+    /// </summary>
+    private void PublishChannels(bool persist = true)
+    {
+        if (_channels is not null && _fingerprint is not null)
+        {
+            var vfos = _image is { Length: QuanshengEepromMap.Size } image ? MemoryChannelRead.DecodeVfos(image) : null;
+            _published.Publish(new MemoryChannelRead(_channels, _readUtc, _fingerprint, _uncertain, vfos));
+            if (persist && _image is not null)
+            {
+                _store.SaveCurrent(new StoredCurrentImage((byte[])_image.Clone(), _fingerprint, _readUtc, _firmware, _uncertain));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Take the image kept by the last run as the current image, so a restart or an update does not need a new read of
+    /// the radio. It stays safe when the radio changed in between: PTT on a memory channel compares the display with it
+    /// (<c>memory-mismatch</c>), and a write re-reads the fingerprint and every target block first.
+    /// </summary>
+    /// <returns>Whether an image was restored.</returns>
+    public bool RestoreKeptImage()
+    {
+        // Without a kept image (an install from before it was kept): the newest backup.
+        var kept = _store.LoadCurrent() ?? _store.LatestBackupImage();
+        if (kept is null)
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            if (_image is not null)
+            {
+                return false;
+            }
+
+            _image = kept.Image;
+            _fingerprint = kept.Fingerprint;
+            _firmware = kept.Firmware;
+            _readUtc = kept.ReadUtc;
+            _uncertain = kept.Uncertain;
+            _channels = QuanshengChannelCodec.DecodeAll(kept.Image);
+            PublishChannels(persist: false);
+        }
+
+        _logger.LogInformation("Radio memory of radio {Fingerprint} as read at {ReadUtc:u} restored from the last run.", kept.Fingerprint[..8], kept.ReadUtc);
+        return true;
     }
 
     /// <summary>Gets the TX band allow-list in the API shape.</summary>
@@ -239,6 +295,25 @@ internal sealed class RadioMemoryService
         }
 
         return fingerprint is null ? [] : _store.List(fingerprint);
+    }
+
+    /// <summary>Delete a stored backup (the newest downloaded backup of a radio is kept: a write needs it).</summary>
+    /// <param name="id">The backup id.</param>
+    /// <param name="user">The operator.</param>
+    /// <param name="holder">The audit holder id.</param>
+    /// <exception cref="MemoryException"><c>unknown-backup</c> or <c>backup-protected</c>.</exception>
+    public void DeleteBackup(string id, string user, string holder)
+    {
+        var info = _store.Find(id) ?? throw new MemoryException(StatusCodes.Status404NotFound, "unknown-backup", $"The backup '{id}' does not exist.");
+        if (_store.IsProtected(info))
+        {
+            throw new MemoryException(StatusCodes.Status409Conflict, "backup-protected",
+                "This is the newest downloaded backup of the radio; a memory write needs it, so it is kept. Download a newer backup first.");
+        }
+
+        _store.Delete(id);
+        Record(TxAuditKind.MemoryBackupDeleted, holder, $"backup {info.Id} of radio {info.Fingerprint[..8]} deleted by {user}");
+        _logger.LogInformation("Radio memory backup {Id} deleted by '{User}'.", info.Id, user);
     }
 
     /// <summary>Read a backup for download and mark it downloaded.</summary>
@@ -371,6 +446,7 @@ internal sealed class RadioMemoryService
                 _readUtc = now;
                 _uncertain = false;
                 _channels = QuanshengChannelCodec.DecodeAll(image);
+                PublishChannels();
             }
 
             Record(TxAuditKind.MemoryBackup, holder, $"backup {info.Id} of radio {info.Fingerprint[..8]} by {user}");
@@ -870,6 +946,7 @@ internal sealed class RadioMemoryService
                 _image = outcome.Proposed;
                 _uncertain = false;
                 _channels = QuanshengChannelCodec.DecodeAll(outcome.Proposed);
+                PublishChannels();
                 _lastWrite = written;
                 if (outcome.Runs.Count > 0)
                 {
@@ -900,6 +977,7 @@ internal sealed class RadioMemoryService
             _image = patched;
             _uncertain = true;
             _channels = QuanshengChannelCodec.DecodeAll(patched);
+            PublishChannels();
             _lastWrite = failed;
             _powerCycle = new MemoryPowerCycleDto(now, $"{regions} (failed)", PowerCycleMessage);
         }

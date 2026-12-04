@@ -6,6 +6,7 @@ using AiocK5Remote.Core.Safety;
 using AiocK5Remote.Server.Aioc;
 using AiocK5Remote.Server.Audio;
 using AiocK5Remote.Server.Auth;
+using AiocK5Remote.Server.Memory;
 using AiocK5Remote.Server.Radio;
 using AiocK5Remote.Server.Security;
 using AiocK5Remote.Server.Tx;
@@ -41,7 +42,8 @@ internal static class WebSocketEndpoints
         TimeProvider time,
         IHostApplicationLifetime lifetime,
         ILoggerFactory loggers,
-        AiocAlertMonitor aiocAlert)
+        AiocAlertMonitor aiocAlert,
+        RadioMemoryChannels memory)
     {
         if (!Admit(context, origins) || SessionRegistry.SessionIdOf(context.User) is not { } sessionId)
         {
@@ -51,7 +53,7 @@ internal static class WebSocketEndpoints
         var ended = sessions.EndToken(context.User);
         using var socket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
         var handler = new ControlSocketHandler(
-            socket, radio, txGuard, tx, sessions, sessionId, context.User.Identity!.Name!, time, loggers.CreateLogger<ControlSocketHandler>(), aiocAlert);
+            socket, radio, txGuard, tx, sessions, sessionId, context.User.Identity!.Name!, time, loggers.CreateLogger<ControlSocketHandler>(), aiocAlert, memory);
         await handler.RunAsync(lifetime.ApplicationStopping, ended).ConfigureAwait(false);
     }
 

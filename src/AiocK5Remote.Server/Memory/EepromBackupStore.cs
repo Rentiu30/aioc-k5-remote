@@ -34,7 +34,7 @@ internal sealed record EepromBackupInfo(string Id, string Fingerprint, DateTimeO
 internal sealed class EepromBackupStore
 {
     /// <summary>The number of backups kept per radio.</summary>
-    public const int KeepPerRadio = 20;
+    public const int KeepPerRadio = 10;
 
     /// <summary>The index file name inside <see cref="DataDirectory.EepromDirectory"/>.</summary>
     public const string IndexFileName = "index.json";
@@ -137,6 +137,82 @@ internal sealed class EepromBackupStore
         }
     }
 
+    /// <summary>The file of the current image (the last read or write), kept so a restart does not need a new read.</summary>
+    private string CurrentImagePath => Path.Combine(_directory, "current.bin");
+
+    /// <summary>The metadata of <see cref="CurrentImagePath"/>.</summary>
+    private string CurrentMetaPath => Path.Combine(_directory, "current.json");
+
+    /// <summary>Keep the current image (mode 0600, written atomically): the last read or the result of a write.</summary>
+    /// <param name="current">The image and its metadata.</param>
+    public void SaveCurrent(StoredCurrentImage current)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        lock (_gate)
+        {
+            try
+            {
+                DataDirectory.WriteFileAtomically(CurrentImagePath, current.Image);
+                var meta = new StoredCurrentMeta(current.Fingerprint, current.ReadUtc, current.Firmware, current.Uncertain,
+                    Convert.ToHexString(SHA256.HashData(current.Image)).ToLowerInvariant());
+                DataDirectory.WriteFileAtomically(CurrentMetaPath, JsonSerializer.SerializeToUtf8Bytes(meta, EepromBackupJsonContext.Default.StoredCurrentMeta));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Only a convenience for the next start: the memory operations go on without it.
+                _logger.LogWarning(ex, "The current radio memory image could not be kept on disk.");
+            }
+        }
+    }
+
+    /// <summary>Load the image kept by <see cref="SaveCurrent"/>.</summary>
+    /// <returns>The image, or <see langword="null"/> when none is kept, or it is incomplete or corrupt.</returns>
+    public StoredCurrentImage? LoadCurrent()
+    {
+        lock (_gate)
+        {
+            try
+            {
+                if (!File.Exists(CurrentImagePath) || !File.Exists(CurrentMetaPath))
+                {
+                    return null;
+                }
+
+                var meta = JsonSerializer.Deserialize(File.ReadAllBytes(CurrentMetaPath), EepromBackupJsonContext.Default.StoredCurrentMeta);
+                var image = File.ReadAllBytes(CurrentImagePath);
+                if (meta is null || image.Length != QuanshengEepromMap.Size
+                    || !string.Equals(Convert.ToHexString(SHA256.HashData(image)), meta.Sha256, StringComparison.OrdinalIgnoreCase)
+                    || Fingerprint(image) != meta.Fingerprint)
+                {
+                    _logger.LogWarning("The kept radio memory image is incomplete or corrupt; read the radio again.");
+                    return null;
+                }
+
+                return new StoredCurrentImage(image, meta.Fingerprint, meta.ReadUtc, meta.Firmware, meta.Uncertain);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                _logger.LogWarning(ex, "The kept radio memory image could not be read; read the radio again.");
+                return null;
+            }
+        }
+    }
+
+    /// <summary>The newest backup of any radio as a current image, or <see langword="null"/> when there is none readable.</summary>
+    /// <returns>The image.</returns>
+    public StoredCurrentImage? LatestBackupImage()
+    {
+        EepromBackupInfo? newest;
+        lock (_gate)
+        {
+            newest = _index.OrderByDescending(b => b.CreatedUtc).FirstOrDefault();
+        }
+
+        return newest is not null && Read(newest.Id) is { } image
+            ? new StoredCurrentImage(image, newest.Fingerprint, newest.CreatedUtc, newest.Firmware, false)
+            : null;
+    }
+
     /// <summary>List the backups of a radio, newest first.</summary>
     /// <param name="fingerprint">The radio fingerprint.</param>
     /// <returns>The backups.</returns>
@@ -223,9 +299,55 @@ internal sealed class EepromBackupStore
     private string FileOf(EepromBackupInfo info) =>
         Path.Combine(_directory, info.Fingerprint, info.CreatedUtc.ToUniversalTime().ToString(StampFormat, CultureInfo.InvariantCulture) + ".bin");
 
+    private EepromBackupInfo? NewestDownloaded(string fingerprint) =>
+        _index.Where(b => b.Fingerprint == fingerprint && b.Downloaded).OrderByDescending(b => b.CreatedUtc).FirstOrDefault();
+
+    /// <summary>Whether a backup is the newest downloaded one of its radio (kept: a write needs it).</summary>
+    /// <param name="info">The backup.</param>
+    /// <returns>Whether it is protected.</returns>
+    public bool IsProtected(EepromBackupInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        lock (_gate)
+        {
+            return NewestDownloaded(info.Fingerprint)?.Id == info.Id;
+        }
+    }
+
+    /// <summary>Delete a backup: its file and its index entry.</summary>
+    /// <param name="id">The backup id.</param>
+    /// <returns>The deleted backup, or <see langword="null"/> when unknown.</returns>
+    public EepromBackupInfo? Delete(string id)
+    {
+        lock (_gate)
+        {
+            var info = _index.FirstOrDefault(b => b.Id == id);
+            if (info is null)
+            {
+                return null;
+            }
+
+            _index.Remove(info);
+            SaveIndex();
+            try
+            {
+                File.Delete(FileOf(info));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(ex, "Deleting the radio memory backup file {Id} failed.", info.Id);
+            }
+
+            return info;
+        }
+    }
+
     private void Prune(string fingerprint)
     {
-        var old = _index.Where(b => b.Fingerprint == fingerprint).OrderByDescending(b => b.CreatedUtc).Skip(KeepPerRadio).ToList();
+        // The newest downloaded backup is never pruned: a write needs one (RadioMemoryService.LatestDownloadedBackup).
+        var keep = NewestDownloaded(fingerprint);
+        var old = _index.Where(b => b.Fingerprint == fingerprint).OrderByDescending(b => b.CreatedUtc).Skip(KeepPerRadio)
+            .Where(b => b.Id != keep?.Id).ToList();
         foreach (var info in old)
         {
             _index.Remove(info);
@@ -268,4 +390,21 @@ internal sealed class EepromBackupStore
 /// <summary>Source-generated JSON metadata of the backup index (camelCase).</summary>
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, WriteIndented = true)]
 [JsonSerializable(typeof(List<EepromBackupInfo>))]
+[JsonSerializable(typeof(StoredCurrentMeta))]
 internal sealed partial class EepromBackupJsonContext : JsonSerializerContext;
+
+/// <summary>The current image kept on disk (<see cref="EepromBackupStore.SaveCurrent"/>).</summary>
+/// <param name="Image">The 8 KiB image.</param>
+/// <param name="Fingerprint">The radio fingerprint.</param>
+/// <param name="ReadUtc">When it was read from the radio (or last written).</param>
+/// <param name="Firmware">The firmware version.</param>
+/// <param name="Uncertain">Whether a failed write left the radio content uncertain.</param>
+internal sealed record StoredCurrentImage(byte[] Image, string Fingerprint, DateTimeOffset ReadUtc, string? Firmware, bool Uncertain);
+
+/// <summary>The metadata file of the kept current image.</summary>
+/// <param name="Fingerprint">The radio fingerprint.</param>
+/// <param name="ReadUtc">When it was read.</param>
+/// <param name="Firmware">The firmware version.</param>
+/// <param name="Uncertain">Whether the content is uncertain.</param>
+/// <param name="Sha256">Hex SHA-256 of the image file.</param>
+internal sealed record StoredCurrentMeta(string Fingerprint, DateTimeOffset ReadUtc, string? Firmware, bool Uncertain, string Sha256);

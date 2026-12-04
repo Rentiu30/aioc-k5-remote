@@ -9,11 +9,12 @@ import type { HelloMessage, RadioFunction } from './protocol.js';
  */
 
 /**
- * Every panel the page knows, in page order. radio-settings and memory are the Radio settings and Memory tabs (the
- * server offers them only for a radio whose memory aioc-k5-remote can read and write).
+ * Every panel the page knows, in page order. slots is the slot cards and direct controls (the screen section). radio-settings
+ * and memory are the Radio settings and Memory tabs (the server offers them only for a radio whose memory aioc-k5-remote can
+ * read and write).
  */
 export const PANELS = [
-  'lcd', 'smeter', 'keypad', 'functions', 'frequency', 'tx', 'rx-audio', 'radio-settings', 'memory', 'aioc-settings',
+  'lcd', 'smeter', 'keypad', 'functions', 'frequency', 'tx', 'rx-audio', 'slots', 'radio-settings', 'memory', 'aioc-settings',
 ] as const;
 
 export type PanelName = (typeof PANELS)[number];

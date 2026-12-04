@@ -40,6 +40,9 @@ internal static class UiProfile
     /// <summary>The memory view (channels, scan lists, scan activity; needs a driver with an EEPROM engine).</summary>
     public const string Memory = "memory";
 
+    /// <summary>The slot cards and direct controls of the Operate view (the <c>screen</c> section and <c>control</c> messages).</summary>
+    public const string Slots = "slots";
+
     /// <summary>List the panels, in display order.</summary>
     /// <param name="profile">The configured profile.</param>
     /// <param name="driver">The running driver, or <see langword="null"/> (<c>Radio:Transport=none</c>): then the profile's static capabilities apply.</param>
@@ -80,7 +83,9 @@ internal static class UiProfile
         panels.Add(RxAudio);
         if (driver is QuanshengMirrorDriver)
         {
-            // The simulator and serial transports: the driver has an EEPROM engine. Absent for Transport=none.
+            // The simulator and serial transports: the driver reads both slots and has an EEPROM engine. Absent for
+            // Transport=none.
+            panels.Add(Slots);
             panels.Add(RadioSettings);
             panels.Add(Memory);
         }

@@ -10,29 +10,36 @@ import { PALETTES, renderLcd } from './lcd-renderer.js';
 import { MemoryView } from './memory.js';
 import { MenuBar } from './menus.js';
 import { MicCapture } from './mic-capture.js';
+import { OperateView } from './operate-view.js';
 import { levelToDbfs, meterFraction } from './mic-settings.js';
 import {
   applyMessage, createState, formatFrequency, functionCommand, keyCommand, pttCommand, rowTexts, txCommand,
   type AckMessage, type ClientCommand,
 } from './protocol.js';
 import { PttTracker, armToggleKey, isTextEntry, type PttTrackerAction } from './ptt-logic.js';
+import {
+  AUTO_ARM_KEY, AUTO_AUDIO_KEY, RX_GATE_KEY, armToggleText, audioToggleText, parsePreference, shouldAutoArm,
+} from './quick-start-logic.js';
 import { RadioMemoryBar } from './radio-memory-bar.js';
 import { RadioSettingsView } from './radio-settings.js';
 import { smeter } from './smeter.js';
 import {
-  ALLOWED_BANDS, RADIO_STATE_LABELS, armStateText, lcdOverlay, pttBlockedReason, radioInfo, txIndicator, txSafeguards,
-  type InfoRow, type PttBlockedReason,
+  ALLOWED_BANDS, RADIO_STATE_LABELS, armStateText, lcdOverlay, pttBlockedReason, radioInfo, txIndicator, txReadyText,
+  txReasonText, txSafeguards, type InfoRow, type PttBlockedReason,
 } from './status-logic.js';
 import { TAB_ORDER, effectiveTab, tabKeyTarget, type TabId } from './tabs-logic.js';
+import { lastEndText, radioRefusedText, txErrorText } from './tx-messages.js';
 import { functionButtons, functionKeyLabel, panelsFor, radioName } from './ui-profile.js';
 
 /**
  * The console page, built from the radio profile the server announces in hello (panels shown only when the radio
  * supports them). A sticky top bar holds the tabs (Operate, Radio settings, Memory, AIOC, Log), the settings menus
  * (RX audio, microphone, Arm TX with the read-only TX safeguards, radio information), the connection badge, small RX
- * and microphone meters, the TX indicator, fullscreen and log out. The Operate tab has the readout tiles, the
- * mirrored LCD (canvas plus a text copy for screen readers) with the status indicators, the keypad, the transmit
- * panel (PTT button, on-air lamp, microphone summary) and the function buttons; the Radio settings and Memory tabs
+ * and microphone meters, the TX indicator, fullscreen and log out. The Operate tab has the readout tiles, the slot
+ * cards A and B with their direct controls and the action row (operate-view.ts), the radio screen view (the mirrored
+ * LCD, a canvas plus a text copy for screen readers, with the status indicators, and the keypad; it opens with Radio
+ * menu or for the radio's own screens, and is always shown for a radio without slot cards), the transmit panel (PTT
+ * button, on-air lamp, microphone summary) and, without slot cards, the function buttons; the Radio settings and Memory tabs
  * (only for a radio whose memory aioc-k5-remote can read and write) the radio memory bar, the radio settings, the memory
  * channels, the scan list settings and the scan activity log; the AIOC tab the AIOC settings; the Log tab the TX
  * audit log. Space is PTT on every tab, and switching tabs never keys or unkeys. PTT reaches the radio only when TX
@@ -65,12 +72,17 @@ const meterBar = byId<HTMLDivElement>('smeter-bar');
 const meterLabel = byId<HTMLSpanElement>('smeter-label');
 const keypad = byId<HTMLDivElement>('keypad');
 const ptt = byId<HTMLButtonElement>('ptt');
-const txArm = byId<HTMLInputElement>('tx-arm');
 const txReason = byId<HTMLParagraphElement>('tx-reason');
 const txStateText = byId<HTMLParagraphElement>('tx-state');
 const frequencyValue = byId<HTMLSpanElement>('frequency-value');
+const readouts = byId<HTMLElement>('readouts');
+const txFrequencyRow = byId<HTMLParagraphElement>('tx-frequency-row');
+const txFrequency = byId<HTMLSpanElement>('tx-frequency');
+const txArmRow = byId<HTMLDivElement>('tx-arm-row');
+const batteryStatus = byId<HTMLSpanElement>('battery-status');
 const voxWarning = byId<HTMLDivElement>('vox-warning');
 const functionButtonsBox = byId<HTMLDivElement>('function-buttons');
+const functionsPanel = byId<HTMLElement>('functions');
 const radioNameText = byId<HTMLSpanElement>('radio-name');
 const tablist = byId<HTMLDivElement>('tablist');
 const tabs: Readonly<Record<TabId, HTMLButtonElement>> = {
@@ -87,10 +99,8 @@ const views: Readonly<Record<TabId, HTMLElement>> = {
   aioc: byId<HTMLElement>('aioc-view'),
   log: byId<HTMLElement>('view-log'),
 };
-const txIndicatorText = byId<HTMLSpanElement>('tx-indicator');
 const readoutTx = byId<HTMLSpanElement>('readout-tx');
 const txArmState = byId<HTMLSpanElement>('tx-arm-state');
-const txArmOpen = byId<HTMLButtonElement>('tx-arm-open');
 const onAir = byId<HTMLSpanElement>('on-air');
 const txSafeguardsList = byId<HTMLDListElement>('tx-safeguards');
 const txLimits = byId<HTMLParagraphElement>('tx-limits');
@@ -116,6 +126,9 @@ const audioStart = byId<HTMLButtonElement>('audio-start');
 const volume = byId<HTMLInputElement>('volume');
 const mute = byId<HTMLButtonElement>('mute');
 const audioStatus = byId<HTMLSpanElement>('audio-status');
+const quickAudio = byId<HTMLButtonElement>('quick-audio');
+const rxGate = byId<HTMLInputElement>('rx-gate');
+const quickArm = byId<HTMLButtonElement>('quick-arm');
 
 const lcdContext = lcd.getContext('2d');
 const state = createState();
@@ -137,31 +150,6 @@ const SESSION_PING_MS = 15 * 60 * 1000;
 /** How long the "PTT not allowed" notice stays up. */
 const TX_NOTICE_MS = 5000;
 
-const UNKEY_REASONS: Readonly<Record<string, string>> = {
-  operator: 'released',
-  'dead-man': 'the heartbeat stopped (dead-man)',
-  timeout: 'the transmission time-out was reached; wait for the cool-down',
-  'client-disconnected': 'the page disconnected',
-  logout: 'logged out',
-  'server-starting': 'the server started',
-  'server-stopping': 'the server stopped',
-  'key-failed': 'keying failed',
-  'band-violation': 'the frequency left the allowed bands',
-};
-
-const ERROR_TEXTS: Readonly<Record<string, string>> = {
-  'tx-disabled': 'TX is disabled in the server configuration.',
-  'not-armed': 'Arm TX first.',
-  'frequency-unknown': 'The radio frequency is unknown (show a VFO frequency on the radio).',
-  'outside-band': 'The frequency is outside the allowed bands (144-146 and 430-440 MHz).',
-  'cool-down': 'Cool-down after the time-out; try again shortly.',
-  'lease-held': 'Another page is transmitting.',
-  'unkey-failed-previously': 'An earlier unkey failed; TX is blocked until the radio is confirmed safe.',
-  'unkey-in-progress': 'The radio is being unkeyed; try again.',
-  'key-failed': 'Keying the radio failed.',
-  'not-connected': 'The radio is not connected.',
-  'memory-busy': 'The radio memory is being read or written; PTT is blocked for a few seconds.',
-};
 let lastTxError: string | null = null;
 
 const INDICATOR_LABELS: Readonly<Record<string, string>> = {
@@ -271,10 +259,45 @@ function renderStatus(): void {
     return li;
   }));
   battery.textContent = status?.battery != null ? `${status.battery.toFixed(2)} V` : '';
+  const panels = panelsFor(state.hello);
+  batteryStatus.textContent = battery.textContent === '' ? '' : `Battery ${battery.textContent}`;
+  batteryStatus.hidden = batteryStatus.textContent === '' || !(panels.slots && panels.lcd);
+}
+
+/** The radio receives now: its status bar RX flag, or a slot showing the RX label. */
+function receivingNow(): boolean {
+  return state.status?.rx === true || (state.screen?.slots.some((s) => s.present && s.receiving) ?? false);
+}
+
+/** How long the audio stays open after reception ends (the end of a word is not cut). */
+const RX_GATE_HANG_MS = 300;
+let lastRxAt = -Infinity;
+let gateTimer: number | null = null;
+
+/**
+ * The RX audio squelch: with "Mute when nothing is received" on, the audio plays only while the radio receives (or
+ * plays FM broadcast), so the AIOC input's hiss is not heard while the radio's squelch is closed.
+ */
+function renderGate(): void {
+  const now = performance.now();
+  if (receivingNow() || state.screen?.fmRadio === true) {
+    lastRxAt = now;
+  }
+  const hang = RX_GATE_HANG_MS - (now - lastRxAt);
+  player.gate = !rxGate.checked || hang > 0;
+  if (hang > 0 && gateTimer === null) {
+    gateTimer = window.setTimeout(() => {
+      gateTimer = null;
+      scheduleRender();
+    }, hang + 10);
+  }
 }
 
 function renderSignal(): void {
-  const reading = state.signal === null ? { fraction: 0, label: 'S0' } : smeter(state.signal.level, state.signal.over);
+  // The last reading stays in the state after reception ends; it is not shown then.
+  const reading = state.signal === null || !receivingNow()
+    ? { fraction: 0, label: 'S0' }
+    : smeter(state.signal.level, state.signal.over, state.signal.dbm ?? null);
   meterBar.style.width = `${(reading.fraction * 100).toFixed(1)}%`;
   meterLabel.textContent = reading.label;
   meter.setAttribute('aria-valuenow', reading.fraction.toFixed(2));
@@ -299,6 +322,13 @@ function renderPanels(): void {
     const panel = element.dataset.panel as keyof typeof visible;
     element.hidden = !(visible[panel] ?? false);
   }
+  // The slot cards and the action row replace the function buttons. They also replace the readout tiles: the signal
+  // is in the cards, the TX state in the top bar, the TX frequency in the transmit panel, the battery in the status bar.
+  if (visible.slots) {
+    functionsPanel.hidden = true;
+  }
+  readouts.hidden = visible.slots;
+  txFrequencyRow.hidden = !(visible.slots && visible.frequency);
   radioNameText.textContent = radioName(state.hello);
   renderTabs();
 }
@@ -403,7 +433,7 @@ let noticeTimer: number | null = null;
 let blockedText: string | null = null;
 
 /**
- * A press while PTT is not allowed: show why in the top-bar notice (visible on every tab, with "Arm TX…" when arming
+ * A press while PTT is not allowed: show why in the top-bar notice (visible on every tab, with a one-click "Arm TX" when arming
  * is the fix) and report it to the server's audit log once per press. Nothing is keyed.
  */
 function pttBlocked(): void {
@@ -411,17 +441,23 @@ function pttBlocked(): void {
   if (reason === null) {
     return;
   }
-  blockedText = reason.text;
-  txNoticeText.textContent = reason.text;
-  txNoticeArm.hidden = reason.code !== 'not-armed';
+  showTxNotice(reason.text, reason.code === 'not-armed');
+  if (socketStatus === 'open') {
+    send(pttCommand(++commandId, 'blocked'));
+  }
+  scheduleRender();
+}
+
+/** Show a notice in the top bar (visible on every tab) and in the transmit panel; "Arm TX" only when arming is the fix. */
+function showTxNotice(text: string, offerArm: boolean): void {
+  blockedText = text;
+  txNoticeText.textContent = text;
+  txNoticeArm.hidden = !offerArm;
   txNotice.hidden = false;
   if (noticeTimer !== null) {
     window.clearTimeout(noticeTimer);
   }
   noticeTimer = window.setTimeout(hideTxNotice, TX_NOTICE_MS);
-  if (socketStatus === 'open') {
-    send(pttCommand(++commandId, 'blocked'));
-  }
   scheduleRender();
 }
 
@@ -438,9 +474,9 @@ function hideTxNotice(): void {
 function renderTx(): void {
   const tx = state.tx;
   const hello = state.hello;
-  txReason.textContent = hello?.tx.reason ?? '';
-  txArm.disabled = !(hello?.tx.enabled ?? false) || socketStatus !== 'open';
-  txArm.checked = tx?.armed ?? false;
+  const reason = txReasonText(hello, tx);
+  txReason.textContent = reason;
+  txReason.hidden = reason === '';
   const allowed = pttAllowed();
   // Never disabled: a press while not allowed shows why (pttBlocked), and a held pointer's pointerup always arrives.
   ptt.setAttribute('aria-disabled', String(!allowed));
@@ -457,30 +493,40 @@ function renderTx(): void {
   } else if (blockedText !== null) {
     text = blockedText;
   } else if (lastTxError !== null) {
-    text = ERROR_TEXTS[lastTxError] ?? `Refused: ${lastTxError}.`;
+    text = txErrorText(lastTxError) ?? `Refused: ${lastTxError}.`;
   } else if (pttTracker.lastShortPress) {
     text = 'Hold PTT to transmit (a short tap does not key the radio).';
   } else if (pttTracker.isHeld && !pttTracker.isDown) {
     text = 'Keying…';
   } else if (tx?.lastEnd != null) {
-    text = `Last transmission ended: ${UNKEY_REASONS[tx.lastEnd.reason] ?? tx.lastEnd.reason}.`;
+    text = lastEndText(tx.lastEnd);
   } else {
-    text = allowed ? 'Ready.' : '';
+    text = allowed ? txReadyText(tx) : '';
   }
   txStateText.textContent = text;
 
   const hz = tx?.frequencyHz ?? null;
   frequencyValue.textContent = formatFrequency(hz) + (tx?.inBand === false ? ' (outside the allowed bands)' : '');
+  txFrequency.textContent = frequencyValue.textContent;
+  // The arm state line only where arming is possible (the reason line says why it is not); the top-bar toggle arms.
+  txArmRow.hidden = !(hello?.tx.enabled ?? false);
   voxWarning.hidden = !(state.status?.indicators.includes('vox') ?? false);
 
-  // Read-only mirrors of the TX state for the top bar, the readout tile, the transmit panel and the TX menu.
+  // Read-only mirrors of the TX state for the readout tile and the transmit panel.
   const indicator = txIndicator({ socketOpen: socketStatus === 'open', connection: state.connection, hello, tx });
-  txIndicatorText.className = `tx-ind tx-ind-${indicator.state}`;
-  txIndicatorText.textContent = indicator.label;
-  txIndicatorText.title = text;
   readoutTx.className = `readout-value tx-ind-${indicator.state}`;
   readoutTx.textContent = indicator.label;
   txArmState.textContent = armStateText(hello, tx);
+  // The top-bar toggle is the TX state too: armed or not, ON AIR while keyed, TX BUSY while another page transmits.
+  const armed = tx?.armed === true;
+  quickArm.hidden = !(hello?.tx.enabled ?? false);
+  quickArm.disabled = socketStatus !== 'open';
+  quickArm.setAttribute('aria-pressed', String(armed));
+  quickArm.textContent = keyed ? 'ON AIR' : tx?.holder === 'other' ? 'TX BUSY' : armToggleText(armed);
+  quickArm.classList.toggle('on-air', keyed);
+  quickArm.title = text;
+  quickAudio.setAttribute('aria-pressed', String(player.started));
+  quickAudio.textContent = audioToggleText(player.started, audioWanted && !audioAllowed());
   onAir.classList.toggle('on', keyed);
   renderInfoList(txSafeguardsList, txSafeguards(hello, tx));
   txLimits.textContent = `Allowed bands: ${ALLOWED_BANDS}.`;
@@ -488,6 +534,17 @@ function renderTx(): void {
 
 function render(): void {
   renderPanels();
+  // Before the LCD: the radio screen view decides whether the LCD has a size.
+  operate.render({
+    screen: state.screen,
+    connected: socketStatus === 'open' && state.connection?.state === 'connected',
+    txKeyed: state.tx?.state === 'keyed',
+    txOther: state.tx?.holder === 'other',
+    pttHeld: pttTracker.isHeld,
+    radioTx: state.status?.tx ?? false,
+    signal: state.signal,
+    slotsOffered: panelsFor(state.hello).slots,
+  });
   renderFunctions();
   renderTx();
   renderBadge();
@@ -505,6 +562,7 @@ function render(): void {
   renderLcdText();
   renderStatus();
   renderSignal();
+  renderGate();
   renderKeys();
 }
 
@@ -518,7 +576,11 @@ function onAck(ack: AckMessage): void {
       pttTracker.ended();
     }
   }
-  if (!ack.ok && ack.error !== undefined && ack.error in ERROR_TEXTS) {
+  // A direct control's ack belongs to the slot cards (its errors are not PTT refusals).
+  if (operate.onAck(ack)) {
+    return;
+  }
+  if (!ack.ok && ack.error !== undefined && txErrorText(ack.error) !== null) {
     lastTxError = ack.error;
   }
 }
@@ -540,8 +602,13 @@ const control = new ControlSocket(
       // The server ended the transmission (dead-man, time-out, band): release and press again to transmit.
       pttTracker.ended();
     }
+    if (wasKeyed && !keyed && state.tx?.lastEnd?.reason === 'radio-refused') {
+      // The radio did not transmit (for example TX DISABLE): say so where the operator looks.
+      showTxNotice(radioRefusedText(state.tx.lastEnd.detail), false);
+    }
     wasKeyed = keyed;
     releaseIfNotAllowed();
+    autoStart();
     if (type !== null) {
       scheduleRender();
     }
@@ -554,6 +621,7 @@ const control = new ControlSocket(
       pttTracker.socketClosed();
       pendingDown = null;
       wasKeyed = false;
+      operate.socketClosed();
     }
     scheduleRender();
   },
@@ -562,6 +630,9 @@ const control = new ControlSocket(
 function send(command: ClientCommand): void {
   control.send(command);
 }
+
+// The slot cards, the action row and the radio screen view; their controls are direct controls (never PTT).
+const operate = new OperateView({ send, nextId: () => ++commandId, layout: scheduleRender });
 
 function sendKey(action: KeypadAction | null): void {
   if (action === null) {
@@ -747,12 +818,17 @@ window.setInterval(() => {
   }
 }, 50);
 
-txArm.addEventListener('change', () => {
-  if (!txArm.checked) {
+/** Arm or disarm this page by the operator's choice, which is remembered for the next page (AUTO_ARM_KEY). */
+function setArmed(armed: boolean): void {
+  localStorage.setItem(AUTO_ARM_KEY, String(armed));
+  if (!armed) {
     pttTracker.disarm();
   }
-  send(txCommand(++commandId, txArm.checked ? 'arm' : 'disarm'));
-});
+  send(txCommand(++commandId, armed ? 'arm' : 'disarm'));
+  scheduleRender();
+}
+
+quickArm.addEventListener('click', () => setArmed(state.tx?.armed !== true));
 
 // Keyboard path to a checkbox (Arm TX, the mic options): Enter on the focused box toggles it. Space on it is PTT and
 // never toggles it.
@@ -770,20 +846,27 @@ function enterToggles(box: HTMLInputElement): void {
   });
 }
 
-enterToggles(txArm);
 
 // ---- Microphone -----------------------------------------------------------------------------------------------
 
 const mic = new MicCapture(
   {
     devices: (devices, selected) => {
-      micDevice.replaceChildren(...devices.map((device, index) => {
+      const options = devices.map((device, index) => {
         const option = document.createElement('option');
         option.value = device.deviceId;
         option.textContent = device.label || `Microphone ${index + 1}`;
         option.selected = device.deviceId === selected;
         return option;
-      }));
+      });
+      if (options.length === 0) {
+        // A text instead of an empty box (the select stays disabled).
+        const none = document.createElement('option');
+        none.value = '';
+        none.textContent = 'No microphone available';
+        options.push(none);
+      }
+      micDevice.replaceChildren(...options);
       micDevice.disabled = devices.length === 0;
       renderMicSummary();
     },
@@ -808,17 +891,23 @@ micEcho.checked = mic.processing.echoCancellation;
 micNoise.checked = mic.processing.noiseSuppression;
 micAgc.checked = mic.processing.autoGainControl;
 
-micEnable.addEventListener('click', () => {
+function enableMic(): void {
+  if (micEnable.disabled) {
+    return;
+  }
   micEnable.disabled = true;
   mic.enable().then(
     () => {
       micEnable.textContent = 'Microphone enabled';
+      renderMicSummary();
     },
     () => {
       micEnable.disabled = false;
     },
   );
-});
+}
+
+micEnable.addEventListener('click', enableMic);
 micDevice.addEventListener('change', () => {
   renderMicSummary();
   void mic.selectDevice(micDevice.value);
@@ -831,7 +920,8 @@ micGain.addEventListener('input', () => {
 // The transmit panel's read-only copy of the selected input.
 function renderMicSummary(): void {
   const option = micDevice.selectedIndex >= 0 ? micDevice.options[micDevice.selectedIndex] : undefined;
-  micSummaryDevice.textContent = option?.textContent || 'Not enabled';
+  // The placeholder option (no device id) is not an input.
+  micSummaryDevice.textContent = (option?.value ? option.textContent : '') || 'Not enabled';
 }
 for (const box of [micEcho, micNoise, micAgc]) {
   box.addEventListener('change', () => void mic.setProcessing({
@@ -883,10 +973,10 @@ tablist.addEventListener('keydown', (event) => {
   tabs[target].focus();
 });
 
-txArmOpen.addEventListener('click', () => menus.open('menu-tx', txArm));
+// One click arms (the TX menu keeps the switch to disarm and the read-only safeguards).
 txNoticeArm.addEventListener('click', () => {
   hideTxNotice();
-  menus.open('menu-tx', txArm);
+  setArmed(true);
 });
 micOpen.addEventListener('click', () => menus.open('menu-mic', micEnable.disabled ? micDevice : micEnable));
 
@@ -899,21 +989,119 @@ volume.value = String(player.volume);
 mute.setAttribute('aria-pressed', String(player.muted));
 mute.textContent = player.muted ? 'Unmute' : 'Mute';
 
-audioStart.addEventListener('click', () => {
+/** Whether the operator wants RX audio (remembered, AUTO_AUDIO_KEY; on until turned off). */
+let audioWanted = parsePreference(localStorage.getItem(AUTO_AUDIO_KEY));
+let audioStarting = false;
+/** A click or key press reached the page, so the browser lets it start audio. */
+let gestureSeen = false;
+/** The browser lets this page start audio without a click (it remembers the site, or the user allowed it). */
+const autoplayAllowed = (() => {
+  try {
+    const probe = new AudioContext();
+    const running = probe.state === 'running';
+    void probe.close().catch(() => undefined);
+    return running;
+  } catch {
+    return false;
+  }
+})();
+let autoArmedFor: string | null = null;
+let micAutoTried = false;
+
+function audioAllowed(): boolean {
+  return gestureSeen || autoplayAllowed;
+}
+
+function startAudio(): void {
+  if (player.started || audioStarting) {
+    return;
+  }
+  audioStarting = true;
   audioStart.disabled = true;
   player.start().then(
     () => {
+      audioStarting = false;
       audioStart.textContent = 'Audio started';
+      scheduleRender();
     },
     () => {
+      audioStarting = false;
       audioStart.disabled = false;
       audioStatus.textContent = 'Audio could not be started.';
+      scheduleRender();
     },
   );
+}
+
+function stopAudio(): void {
+  void player.stop().then(() => {
+    audioStart.disabled = false;
+    audioStart.textContent = 'Start audio';
+    scheduleRender();
+  });
+}
+
+/**
+ * Start what the operator wants without extra clicks: RX audio (once the browser allows it), arming of a new control
+ * connection (once, so a disarm on this page stays), and the microphone once the page is armed.
+ */
+function autoStart(): void {
+  if (audioWanted && audioAllowed()) {
+    startAudio();
+  }
+  const connectionId = state.hello?.connectionId ?? null;
+  if (shouldAutoArm({
+    preference: parsePreference(localStorage.getItem(AUTO_ARM_KEY)),
+    socketOpen: socketStatus === 'open',
+    connectionId,
+    autoArmedFor,
+    serverEnabled: state.tx?.serverEnabled ?? false,
+    armed: state.tx?.armed ?? false,
+  })) {
+    autoArmedFor = connectionId;
+    send(txCommand(++commandId, 'arm'));
+  }
+  if (state.tx?.armed === true && !mic.enabled && !micAutoTried && audioAllowed()) {
+    micAutoTried = true;
+    enableMic();
+  }
+}
+
+// The first click or key press on the page lets the browser start audio (autoplay rule).
+function onFirstGesture(): void {
+  document.removeEventListener('pointerdown', onFirstGesture, true);
+  document.removeEventListener('keydown', onFirstGesture, true);
+  gestureSeen = true;
+  autoStart();
+  scheduleRender();
+}
+document.addEventListener('pointerdown', onFirstGesture, true);
+document.addEventListener('keydown', onFirstGesture, true);
+
+audioStart.addEventListener('click', () => {
+  audioWanted = true;
+  localStorage.setItem(AUTO_AUDIO_KEY, 'true');
+  startAudio();
+});
+quickAudio.addEventListener('click', () => {
+  audioWanted = !player.started;
+  localStorage.setItem(AUTO_AUDIO_KEY, String(audioWanted));
+  if (audioWanted) {
+    startAudio();
+  } else {
+    stopAudio();
+  }
 });
 volume.addEventListener('input', () => {
   player.volume = Number.parseFloat(volume.value);
 });
+rxGate.checked = parsePreference(localStorage.getItem(RX_GATE_KEY));
+rxGate.addEventListener('change', () => {
+  localStorage.setItem(RX_GATE_KEY, String(rxGate.checked));
+  scheduleRender();
+});
+enterToggles(rxGate);
+
 mute.addEventListener('click', () => {
   player.muted = !player.muted;
   mute.setAttribute('aria-pressed', String(player.muted));

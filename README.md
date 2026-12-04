@@ -10,7 +10,7 @@ aioc-k5-remote is a small server that sits next to your radio and turns it into 
 
 It needs two things on the radio side:
 
-- **[AIOC](https://github.com/skuep/AIOC)** (All-In-One-Cable): a small USB adapter that plugs into the UV-K5's Kenwood-style mic/speaker jack. To the computer it is a sound card (radio audio in and out), a serial port (the radio's programming cable) and a settings interface.
+- **[AIOC](https://github.com/skuep/AIOC)** (All-In-One-Cable): a small USB adapter that plugs into the UV-K5's Kenwood-style mic/speaker jack. To the computer it is a sound card (radio audio in and out), a serial port (to the radio's programming port) and a settings interface.
 - **[QuanshengDock firmware 0.32.21q](https://github.com/nicsure/quansheng-dock-fw)** on the radio. This firmware streams the radio's screen over its programming port and accepts remote key presses, which is what makes remote operation possible.
 
 aioc-k5-remote runs on a Linux machine with the AIOC plugged into USB: a Raspberry Pi, a mini PC, or a container on Proxmox. You reach it at `https://<host>:8443/`. On the host it runs as the `aioc-k5-remote` service.
@@ -22,29 +22,15 @@ aioc-k5-remote runs on a Linux machine with the AIOC plugged into USB: a Raspber
 
 ## Screenshots
 
-**Operate**: live display, keypad, transmit panel and function buttons.
+Screenshots of the current layout will follow. Planned:
 
-![Operate tab](docs/screenshots/aioc-k5-remote-1.png)
-
-**Radio memory**: backup and restore.
-
-![Radio memory bar](docs/screenshots/aioc-k5-remote-2.png)
-
-**Memory**: the channel table.
-
-![Channel table](docs/screenshots/aioc-k5-remote-3.png)
-
-**Scan lists**.
-
-![Scan lists](docs/screenshots/aioc-k5-remote-4.png)
-
-**Scan activity**: what the radio received while scanning.
-
-![Scan activity log](docs/screenshots/aioc-k5-remote-6.png)
-
-**AIOC**: the AIOC's own settings.
-
-![AIOC settings](docs/screenshots/aioc-k5-remote-5.png)
+<!-- TODO: screenshots of the current layout -->
+- **Operate**: slot cards A and B, actions, transmit panel, the Audio and Arm TX toggles.
+- **Radio menu**: the mirrored display and keypad.
+- **Radio memory**: backup, restore and delete.
+- **Memory**: the channel table and the scan lists.
+- **Scan activity**: what the radio received while scanning.
+- **AIOC**: the AIOC's own settings.
 
 ## The console
 
@@ -52,35 +38,43 @@ One page, with a top bar and five tabs.
 
 ### Top bar
 
-Always visible, on every tab:
+Always visible on a desktop (on a phone it scrolls away with the page). The first row has the menus and the status, the second row the tabs:
 
 - **Tabs**: Operate, Radio settings, Memory, AIOC, Log.
-- **RX audio menu**: start audio, volume, mute.
+- **RX audio menu**: start audio, volume, mute, and *Mute when nothing is received* (on by default: silences the AIOC input hiss while the radio's squelch is closed). Audio starts on its own, at the latest on the first click or key press; the top-bar *Audio* toggle stops and starts it.
 - **Mic menu**: enable the microphone, choose the PC's input device, gain, and switches for echo cancellation, noise suppression and automatic gain control (off by default).
-- **TX menu**: the *Arm TX* switch and a read-only list of the transmit safeguards.
-- **Radio menu**: radio model, firmware version and link state.
-- **Status**: connection badge, small RX and microphone level meters, and the TX indicator (NO LINK, TX OFF, DISARMED, ARMED, ON AIR, or TX BUSY when another page is transmitting).
+- **Arm TX toggle**: arms or disarms in one click and shows the TX state (ON AIR while keyed, TX BUSY while another page transmits); arming also enables the microphone. The read-only transmit safeguards are in the transmit panel.
+- **Radio menu**: radio name and profile, firmware version and link state.
+- **Status**: connection badge, small RX and microphone level meters (not on a phone), and the *Audio* and *Arm TX* toggles.
 - **Fullscreen** and **Log out**.
+
+A press of PTT that is not allowed shows why in a notice just below the top bar, on every tab. The status bar at the bottom shows the battery voltage and the audio state.
 
 ### Operate
 
-- **Readouts**: TX frequency of the active VFO, signal (S-meter), battery, TX state.
-- **Display**: a live copy of the radio's LCD.
-- **Keypad**: the radio's keys in its own layout (MENU, ▲, ▼, EXIT, 0–9, `*`, F, side keys 1 and 2).
-- **Transmit**: arm state, the PTT button, on-air lamp, microphone summary and level.
-- **Functions**: one-click buttons for the F-key functions: BAND, A/B, VFO/MR, FC, H/M/L (power), REVERSE, CALL, FM radio, SCAN, LOCK.
+You operate the radio from controls on the page instead of its keypad. Every control sends the radio's own key presses and then checks the result on the radio's display; while a control is on its way it is marked *Pending…*, and if the radio does not show the expected result after a few tries the control gives up and says what the radio shows instead.
 
-Keyboard, while the page has focus: digits, arrows, Enter = MENU, Esc or Backspace = EXIT, `*`, `#` = F. **Hold Space to transmit.**
+- **Slot cards A and B**: the radio's two slots. Click a card (or *Use for TX*) to make it the transmit slot. Each card shows the channel name or VFO band, the frequency in large digits, the TX frequency and offset, and chips for modulation, bandwidth, tones, reverse and scan-list membership, plus the slot's S-meter. *RX only* marks a slot this firmware cannot transmit on (it transmits only in FM).
+  - **VFO / MR** switch.
+  - **Channel picker** (MR): the memory channels by number and name, once the radio memory has been read; ▲ and ▼ step through the channels.
+  - **Frequency** (VFO): type `145.5` or `145500` and press Enter (Esc reverts); the arrow keys or the mouse wheel change the digit under the caret or the pointer; ▲ and ▼ step by the VFO step. On a touch screen a numeric pad opens. The radio rounds to its step like it does for keypad entry.
+  - **Band**: *2 m*, *70 cm* and *Other ▾* (the radio's other bands).
+  - **H / M / L** power and **REV** (reverse).
+- **Actions**: *Scan channels* (in MR; *Scan frequencies* in VFO), with *Next list* and *Stop scan* while it runs; *Code scan* (CTCSS/DCS scanner); *FC* (frequency counter); *FM radio*; *Call channel*; *Lock*; *Radio menu*.
+- **Radio screen**: the radio's menu, scanner and FM radio screens are shown as a live copy of the display with the radio keypad beside it. *Radio menu* opens it; it also opens by itself when the radio leaves its main screen and closes when it returns (or with *Done*).
+- **Transmit**: the TX frequency, arm state, the PTT button, on-air lamp, microphone summary and level. On a phone it comes first, above the slot cards.
+
+All controls are locked while the radio transmits, while PTT is held, while the radio memory is read or written, and while another control is running. Keyboard, while the page has focus (not in a field): digits, arrows, Enter = MENU, Esc or Backspace = EXIT, `*`, `#` = F. **Hold Space to transmit**, also while the frequency field has focus.
 
 ### Radio settings
 
-The radio's own menu options, grouped like the radio menu: Receive, Transmit, Keys, Display, Scan, DTMF, Battery and the hidden menu. Only options that this firmware build actually has are shown. You change values, see a preview of exactly what will be written, and confirm. The radio's TX time-out is editable too.
+The radio's own menu options, grouped like the radio menu: Receive, Transmit, Keys, Display, DTMF, Battery and the hidden menu, one setting per row with its menu code, help and the control on the right. On/off settings are switches; settings aioc-k5-remote does not change show a lock, their value and why. Only options that this firmware build actually has are shown. You change values (each is marked *changed*), see a preview of exactly what will be written, and confirm. The radio's TX time-out is editable too.
 
 ### Memory
 
 - The 200 memory channels in a table: name, RX/TX frequency, tones, power, bandwidth, step and options.
 - Edit one channel or several at once, copy and paste, delete.
-- Scan lists 1 and 2 per channel.
+- Scan lists: membership per channel (SL1, SL2 in the table); the scan list choice (SList) and a table with List 1 and List 2: enabled, priority channels 1 and 2, and how many channels each list has. Start the scan with *Scan channels* on the Operate tab.
 - Import and export as CSV or as a QuanshengDock `.chan` file.
 - **Scan activity log**: while the radio scans, every stop is recorded with time, duration, frequency, channel name and peak S-level. Filter it and export it as CSV.
 
@@ -98,7 +92,7 @@ Every transmission, refused transmission, AIOC setting change and memory write, 
 
 aioc-k5-remote is built so it cannot transmit by accident.
 
-- **Transmitting is off by default.** It needs `Tx.Enabled = true` in the server configuration *and* *Arm TX* on the page. Every page load starts disarmed.
+- **Transmitting is off by default.** It needs `Tx.Enabled = true` in the server configuration *and* *Arm TX* on the page. A page arms itself when it connects unless you turned arming off with the *Arm TX* toggle (remembered per browser).
 - **PTT only on purpose**: hold the on-screen button or Space while the page has focus. A tap shorter than 150 ms does not key.
 - **Automatic release**: releasing PTT, switching window, hiding or closing the page, losing the network, logging out or stopping the server all end the transmission. A 750 ms dead-man catches a frozen browser.
 - **Limits**: one transmitter at a time, a hard 120 s time-out with a 10 s cool-down, and transmission only on 144–146 and 430–440 MHz, checked against the frequency on the radio's display.

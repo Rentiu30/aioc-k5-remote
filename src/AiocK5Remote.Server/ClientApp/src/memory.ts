@@ -21,9 +21,10 @@ import { SettingsForm, writeSettings } from './radio-settings.js';
  * every channel field, a bulk editor that sets only the checked fields, copy / paste (stopping at channel 200) /
  * delete, CSV and QuanshengDock .chan import (into pending changes) and export (with the pending changes), and
  * "Review N channel changes" -> preview -> confirmation dialog -> write. Scan lists: the scan list settings of the
- * settings schema (written through the settings endpoints) with the member counts. Scan activity: the scan activity
- * log, polled every 2 s while the tab is shown, with an "only during scan" filter, Clear and CSV export. The radio's
- * scan itself is started with the SCAN function button on the Operate tab.
+ * settings schema (written through the settings endpoints): SList on its own line, then one row per list (enabled,
+ * priority channels 1 and 2, member count). Scan activity: the scan activity log, polled every 2 s while the tab is
+ * shown, with an "only during scan" filter, Clear and CSV export. The radio's channel scan itself is started with
+ * Scan channels on the Operate tab (on the radio: a long press of *).
  */
 
 /** Scan log poll interval while the tab is shown. */
@@ -135,6 +136,7 @@ class ChannelFieldInputs {
         wrapper.append(applyLabel);
       }
       if (definition.kind === 'toggle') {
+        wrapper.classList.add('toggle-field');
         label.classList.add('check');
         label.prepend(input, ' ');
         wrapper.append(label);
@@ -229,7 +231,6 @@ export class MemoryView {
   private readonly reviewButton = byId<HTMLButtonElement>('channels-review');
   private readonly writeReason = byId<HTMLParagraphElement>('channels-write-reason');
   private readonly channelsResult = byId<HTMLParagraphElement>('channels-result');
-  private readonly scanCounts = byId<HTMLParagraphElement>('scanlists-counts');
   private readonly scanRevert = byId<HTMLButtonElement>('scanlists-revert');
   private readonly scanReview = byId<HTMLButtonElement>('scanlists-review');
   private readonly scanReason = byId<HTMLParagraphElement>('scanlists-write-reason');
@@ -260,7 +261,7 @@ export class MemoryView {
   private logTimer: number | null = null;
 
   constructor(private readonly bar: RadioMemoryBar, private readonly connectionId: () => string | null) {
-    this.scanForm = new SettingsForm(byId<HTMLDivElement>('scanlists-form'), 'scan', (group) => group.id === 'scan', () => this.renderScanButtons());
+    this.scanForm = new SettingsForm(byId<HTMLDivElement>('scanlists-form'), 'scan', (group) => group.id === 'scan', () => this.renderScanButtons(), 'scan-lists');
     this.head.replaceChildren(...TABLE_COLUMNS.map((name) => {
       const th = document.createElement('th');
       th.scope = 'col';
@@ -477,8 +478,8 @@ export class MemoryView {
     this.reviewButton.disabled = count === 0 || !ability.ok;
     this.reviewButton.textContent = count === 0 ? 'Review channel changes' : `Review ${count} channel ${count === 1 ? 'change' : 'changes'}`;
     this.writeReason.textContent = count > 0 && !ability.ok ? `Cannot write now: ${ability.reason}` : '';
-    const counts = scanListCounts(this.effective());
-    this.scanCounts.textContent = loaded ? `Scan list 1: ${counts.list1} channels. Scan list 2: ${counts.list2} channels.` : '';
+    // The Channels column of the scan list table follows the pending channel edits (SL1/SL2).
+    this.scanForm.setScanListCounts(loaded ? scanListCounts(this.effective()) : null);
     this.bulkTitle.textContent = `Bulk edit ${this.selection.numbers.length} selected ${this.selection.numbers.length === 1 ? 'channel' : 'channels'}`;
   }
 
@@ -756,6 +757,7 @@ export class MemoryView {
       this.channelsResult.textContent = `The changes cannot be previewed: ${errorMessage(preview.error, preview.status)}`;
       return;
     }
+    this.channelsResult.textContent = '';
     if (!(await this.bar.dialog.confirm(preview.body))) {
       this.channelsResult.textContent = 'Cancelled; nothing was written. The changes are still pending.';
       return;

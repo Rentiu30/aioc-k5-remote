@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Laurentiu Nitu (YO8CZO)
 
+using AiocK5Remote.Radios.Quansheng.Protocol;
+
 namespace AiocK5Remote.Radios.Quansheng.Simulator;
 
 /// <summary>Start-up state of a <see cref="QuanshengFirmwareModel"/>.</summary>
-public sealed class QuanshengSimulatorOptions
+/// <remarks>A record, so a copy with one changed value can be made with <c>with { … }</c>.</remarks>
+public sealed record QuanshengSimulatorOptions
 {
     /// <summary>Size of the simulated EEPROM in bytes (8 KiB).</summary>
     public const int EepromSize = 8192;
@@ -78,6 +81,22 @@ public sealed class QuanshengSimulatorOptions
     /// Defaults to <see langword="null"/> (no faults).
     /// </summary>
     public Func<ushort, byte[], byte[]?>? WriteFault { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the model runs the interactive main screen (<see cref="QuanshengSimulatedMainScreen"/>):
+    /// both VFO slots initialised from <see cref="EepromImage"/>, drawn at the firmware positions, and changed by the
+    /// keys the way the firmware's main, menu, scanner and FM screens handle them. PTT keeps the semantics of
+    /// <see cref="QuanshengFirmwareModel.ShowMainVfo"/> on the main slot. Defaults to <see langword="false"/>: the scripted
+    /// screens of the model, byte for byte as before.
+    /// </summary>
+    public bool InteractiveMainScreen { get; init; }
+
+    /// <summary>
+    /// Gets a test-only hook, not firmware behaviour: with <see cref="InteractiveMainScreen"/> on, a key press for which it
+    /// returns <see langword="true"/> is dropped silently (no state change, no redraw), and so is the release that follows
+    /// it; <see cref="QuanshengFirmwareModel.KeysIgnored"/> counts the dropped presses. Defaults to <see langword="null"/>.
+    /// </summary>
+    public Func<QuanshengKey, bool>? IgnoreKeys { get; init; }
 
     /// <summary>Check the options.</summary>
     /// <exception cref="ArgumentException">A value is missing or has the wrong size.</exception>

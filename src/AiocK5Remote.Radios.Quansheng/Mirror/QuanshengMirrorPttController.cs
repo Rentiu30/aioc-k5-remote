@@ -47,6 +47,22 @@ internal sealed class QuanshengMirrorPttController : IPttController
         }
     }
 
+    /// <summary>
+    /// Gets a value indicating whether a PTT key frame was written and not yet released. The firmware lets a held key go
+    /// when another key is pressed, so a direct control whose key was replaced by PTT must not send its release (the
+    /// release would end the transmission behind the TX guard's back).
+    /// </summary>
+    internal bool HasKeyFrame
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _keyedLink is not null;
+            }
+        }
+    }
+
     public async Task KeyAsync(TxPermit permit, CancellationToken cancellationToken)
     {
         lock (_gate)
@@ -101,6 +117,8 @@ internal sealed class QuanshengMirrorPttController : IPttController
                 }
 
                 var frame = QuanshengCommands.PttPress(permit);
+                // Only what the display shows after this mark counts as the radio's answer to the key.
+                _driver.MarkPttPress();
 
                 // Recorded before the write: if the write fails half-way, the radio may be keyed on this link.
                 lock (_gate)

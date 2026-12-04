@@ -8,31 +8,56 @@ import {
   canWrite, errorMessage, formatLocalTime,
   type MemoryPreview, type MemorySettings, type MemoryStatus, type SettingField, type SettingGroup,
 } from './radio-memory-logic.js';
+import {
+  rowModel, scanListRows, sharedReadOnlyNotes, type RowModel, type SharedNote,
+} from './settings-form-logic.js';
 
 /**
- * The Radio settings tab: the settings of the last radio read (GET /api/memory/settings) as one fieldset per group
- * in radio menu order, with the radio menu name next to each label. Read-only settings are shown disabled with their
- * reason; a stored value the radio would not accept is marked. Changes are reviewed (preview), confirmed in the
- * dialog and written; afterwards the form shows the read-back values and the power-cycle banner. The SettingsForm
- * class is also used by the Memory tab for the scan list settings.
+ * The Radio settings tab: the settings of the last radio read (GET /api/memory/settings) as a settings list, one
+ * section per group in radio menu order and one row per setting: the label with the radio menu name and the dim help
+ * on the left, a fixed-width control column on the right (a switch for on/off settings). A read-only setting has no
+ * control: it shows a lock, its value and the reason; a stored value the radio would not accept is marked; a changed
+ * value is marked "changed". Changes are reviewed (preview), confirmed in the dialog and written; afterwards the form
+ * shows the read-back values and the power-cycle banner. The SettingsForm class is also used by the Memory tab for the
+ * scan list settings ('scan-lists' layout: SList on its own line, then one table row per scan list).
  */
+
+/** How a SettingsForm arranges its settings. */
+export type SettingsLayout = 'list' | 'scan-lists';
+
+/** The member counts of the scan lists (shown in the Channels column of the 'scan-lists' layout). */
+export interface ScanListCounts {
+  list1: number;
+  list2: number;
+}
+
+type Control = HTMLInputElement | HTMLSelectElement;
 
 /** A schema-driven settings form for some of the setting groups. */
 export class SettingsForm {
   private fields: SettingField[] = [];
-  private readonly inputs = new Map<string, HTMLInputElement | HTMLSelectElement>();
+  private readonly inputs = new Map<string, Control>();
+  /** The row (or table cell) of each setting: it gets the dirty class. */
+  private readonly hosts = new Map<string, HTMLElement>();
+  /** The "changed" marker of each editable setting. */
+  private readonly badges = new Map<string, HTMLElement>();
+  /** The Channels cells of the 'scan-lists' layout. */
+  private readonly countCells = new Map<1 | 2, HTMLElement>();
+  private counts: ScanListCounts | null = null;
 
   /**
-   * @param container Where the fieldsets go.
-   * @param prefix The id prefix of the inputs (unique per form).
+   * @param container Where the groups go.
+   * @param prefix The id prefix of the controls (unique per form).
    * @param include Which groups this form shows.
    * @param changed Called after every edit.
+   * @param layout 'list' (one row per setting) or 'scan-lists' (SList, then one row per scan list).
    */
   constructor(
     private readonly container: HTMLElement,
     private readonly prefix: string,
     private readonly include: (group: SettingGroup) => boolean,
     private readonly changed: () => void,
+    private readonly layout: SettingsLayout = 'list',
   ) {
     enterTogglesCheckboxes(container);
   }
@@ -44,16 +69,15 @@ export class SettingsForm {
 
   /** Render the groups (the edits are discarded). */
   show(groups: readonly SettingGroup[]): void {
-    this.fields = [];
-    this.inputs.clear();
+    this.reset();
     this.container.replaceChildren(...groups.filter(this.include).map((group) => this.groupNode(group)));
+    this.renderCounts();
     this.changed();
   }
 
   /** Remove every field. */
   clear(): void {
-    this.fields = [];
-    this.inputs.clear();
+    this.reset();
     this.container.replaceChildren();
     this.changed();
   }
@@ -75,7 +99,7 @@ export class SettingsForm {
     return Object.keys(this.changes()).length;
   }
 
-  /** Put every input back to the radio's value. */
+  /** Put every control back to the radio's value. */
   revert(): void {
     for (const field of this.fields) {
       const input = this.inputs.get(field.id);
@@ -84,9 +108,34 @@ export class SettingsForm {
       } else if (input !== undefined) {
         input.value = field.value;
       }
+      if (input !== undefined) {
+        this.decorate(field, input);
+      }
     }
     this.markDirty();
     this.changed();
+  }
+
+  /** The member counts of the scan lists ('scan-lists' layout; null = unknown). */
+  setScanListCounts(counts: ScanListCounts | null): void {
+    this.counts = counts;
+    this.renderCounts();
+  }
+
+  private reset(): void {
+    this.fields = [];
+    this.inputs.clear();
+    this.hosts.clear();
+    this.badges.clear();
+    this.countCells.clear();
+  }
+
+  private renderCounts(): void {
+    for (const [list, cell] of this.countCells) {
+      const count = this.counts === null ? null : list === 1 ? this.counts.list1 : this.counts.list2;
+      cell.textContent = count === null ? '—' : String(count);
+      cell.title = count === null ? 'Not known yet' : `${count} ${count === 1 ? 'channel' : 'channels'} in scan list ${list}`;
+    }
   }
 
   private valueOf(field: SettingField): string | null {
@@ -102,85 +151,305 @@ export class SettingsForm {
 
   private markDirty(): void {
     for (const field of this.fields) {
-      const wrapper = this.inputs.get(field.id)?.closest('.setting-field');
-      const value = this.valueOf(field);
-      wrapper?.classList.toggle('dirty', !field.readOnly && value !== null && value !== field.value);
+      const changed = rowModel(field, this.valueOf(field)).changed;
+      this.hosts.get(field.id)?.classList.toggle('dirty', changed);
+      const badge = this.badges.get(field.id);
+      if (badge !== undefined) {
+        badge.hidden = !changed;
+      }
+    }
+  }
+
+  /** Keep the On/Off text of a switch and the tooltip of a select in step with the value. */
+  private decorate(field: SettingField, input: Control): void {
+    const model = rowModel(field, this.valueOf(field));
+    if (input instanceof HTMLInputElement && input.type === 'checkbox') {
+      const state = input.parentElement?.querySelector('.switch-state');
+      if (state) {
+        state.textContent = model.displayValue;
+      }
+    } else if (input instanceof HTMLSelectElement) {
+      input.title = model.displayValue;
     }
   }
 
   private groupNode(group: SettingGroup): HTMLElement {
-    const fieldset = document.createElement('fieldset');
-    fieldset.className = 'settings-group';
-    const legend = document.createElement('legend');
-    legend.textContent = group.label;
-    const grid = document.createElement('div');
-    grid.className = 'settings-grid';
-    grid.append(...group.fields.map((field) => this.fieldNode(field)));
-    fieldset.append(legend, grid);
-    return fieldset;
+    const section = document.createElement('section');
+    section.className = 'settings-group';
+    const headingId = `${this.prefix}-group-${group.id}`;
+    section.setAttribute('aria-labelledby', headingId);
+    const heading = document.createElement('h3');
+    heading.id = headingId;
+    heading.className = 'settings-group-title';
+    heading.textContent = group.label;
+    const shared = sharedReadOnlyNotes(group.fields);
+    const noteId = (note: SharedNote): string => `${this.prefix}-${group.id}-note-${note.number}`;
+
+    const nodes: HTMLElement[] = [heading];
+    if (this.layout === 'scan-lists') {
+      // The panel title already says "Scan lists"; the group heading stays for screen readers only.
+      heading.classList.add('visually-hidden');
+      section.classList.add('scanlist-group');
+      const layout = scanListRows(group.fields);
+      if (layout.slist !== null) {
+        nodes.push(this.list([this.rowNode(layout.slist, shared, noteId)]));
+      }
+      nodes.push(this.scanListTable(layout.rows, shared, noteId));
+      if (layout.other.length > 0) {
+        nodes.push(this.list(layout.other.map((field) => this.rowNode(field, shared, noteId))));
+      }
+    } else {
+      nodes.push(this.list(group.fields.map((field) => this.rowNode(field, shared, noteId))));
+    }
+    if (shared.length > 0) {
+      const footer = document.createElement('div');
+      footer.className = 'group-notes';
+      footer.append(...shared.map((note) => {
+        const p = document.createElement('p');
+        p.id = noteId(note);
+        p.className = 'group-note';
+        const number = document.createElement('span');
+        number.className = 'note-number';
+        number.textContent = `Note ${note.number}.`;
+        p.append(number, ' ', note.text);
+        return p;
+      }));
+      nodes.push(footer);
+    }
+    section.append(...nodes);
+    return section;
   }
 
-  private fieldNode(field: SettingField): HTMLElement {
+  private list(rows: HTMLElement[]): HTMLElement {
+    const list = document.createElement('div');
+    list.className = 'setting-list';
+    list.append(...rows);
+    return list;
+  }
+
+  /**
+   * The notes of a setting (help, read-only reason, invalid note) as small elements, and the ids the control (or the
+   * read-only value) is described by. A read-only reason shared with other settings of the group is a short pointer
+   * to the group note.
+   */
+  private notesOf(field: SettingField, model: RowModel, id: string, shared: SharedNote[], noteId: (note: SharedNote) => string):
+    { nodes: HTMLElement[]; describedBy: string[] } {
+    const nodes: HTMLElement[] = [];
+    const describedBy: string[] = [];
+    const small = (text: string, className: string): void => {
+      const node = document.createElement('small');
+      node.id = `${id}-${className}`;
+      node.className = className;
+      node.textContent = text;
+      nodes.push(node);
+      describedBy.push(node.id);
+    };
+    for (const note of model.notes) {
+      const sharedNote = note.kind === 'readonly-reason' ? shared.find((n) => n.fieldIds.includes(field.id)) : undefined;
+      if (sharedNote !== undefined) {
+        small(`Read-only (note ${sharedNote.number} below).`, note.kind);
+        describedBy.push(noteId(sharedNote));
+      } else {
+        small(note.text, note.kind);
+      }
+    }
+    if (model.help !== null) {
+      small(model.help, 'setting-help');
+    }
+    return { nodes, describedBy };
+  }
+
+  private badge(field: SettingField): HTMLElement {
+    const badge = document.createElement('span');
+    badge.className = 'changed-badge';
+    badge.textContent = 'changed';
+    badge.hidden = true;
+    this.badges.set(field.id, badge);
+    return badge;
+  }
+
+  /** One row of the settings list. */
+  private rowNode(field: SettingField, shared: SharedNote[], noteId: (note: SharedNote) => string): HTMLElement {
     this.fields.push(field);
     const id = `${this.prefix}-${field.id}`;
-    const wrapper = document.createElement('div');
-    wrapper.className = 'setting-field';
-    wrapper.classList.toggle('readonly', field.readOnly);
-    wrapper.classList.toggle('invalid', field.invalid);
+    const model = rowModel(field, null);
+    const row = document.createElement('div');
+    row.className = 'setting-row';
+    row.classList.toggle('readonly', field.readOnly);
+    row.classList.toggle('invalid', field.invalid);
+    this.hosts.set(field.id, row);
 
-    const notes: HTMLElement[] = [];
-    const note = (text: string, className: string): void => {
-      const small = document.createElement('small');
-      small.id = `${id}-${className}`;
-      small.className = className;
-      small.textContent = text;
-      notes.push(small);
-    };
-    if (field.readOnly) {
-      note(`Read-only: ${field.readOnlyReason ?? 'aioc-k5-remote does not change this setting.'}`, 'readonly-reason');
+    const text = document.createElement('div');
+    text.className = 'setting-text';
+    const head = document.createElement('div');
+    head.className = 'setting-head';
+    const label = document.createElement(field.readOnly ? 'span' : 'label');
+    label.className = 'setting-label';
+    label.id = `${id}-label`;
+    if (label instanceof HTMLLabelElement) {
+      label.htmlFor = id;
     }
-    if (field.invalid) {
-      note(field.invalidMessage ?? `The stored value is not valid; the radio uses ${this.display(field, field.value)}.`, 'invalid-note');
-    }
-    if (field.help !== null && field.help !== '') {
-      note(field.help, 'setting-help');
-    }
-
-    const kind = field.kind.toLowerCase();
-    let input: HTMLInputElement | HTMLSelectElement;
-    const label = document.createElement('label');
-    label.htmlFor = id;
     const name = document.createElement('span');
-    name.textContent = field.label + (field.unit !== null && field.unit !== '' ? ` (${field.unit})` : '');
+    name.textContent = model.label;
     label.append(name);
-    if (field.menu !== null && field.menu !== '') {
+    if (model.menuCode !== null) {
       const menu = document.createElement('span');
       menu.className = 'menu-name';
-      menu.textContent = field.menu;
+      menu.textContent = model.menuCode;
       menu.title = 'Radio menu name';
       label.append(' ', menu);
     }
+    head.append(label);
+    if (!field.readOnly) {
+      head.append(this.badge(field));
+    }
+    const notes = this.notesOf(field, model, id, shared, noteId);
+    text.append(head, ...notes.nodes);
 
-    if (kind === 'select') {
+    const control = document.createElement('div');
+    control.className = 'setting-control';
+    control.append(this.controlNode(field, model, id, notes.describedBy, null, label.id));
+    row.append(text, control);
+    return row;
+  }
+
+  /** The scan list table: List | Enabled | Priority channel 1 | Priority channel 2 | Channels. */
+  private scanListTable(rows: ReturnType<typeof scanListRows>['rows'], shared: SharedNote[], noteId: (note: SharedNote) => string): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'scanlist-wrap';
+    const table = document.createElement('table');
+    table.className = 'scanlist-table';
+    const caption = document.createElement('caption');
+    caption.className = 'visually-hidden';
+    caption.textContent = 'Scan list settings and channel counts';
+    const head = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    const columns = ['List', 'Enabled', 'Priority channel 1', 'Priority channel 2', 'Channels'];
+    headRow.append(...columns.map((title) => {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = title;
+      return th;
+    }));
+    head.append(headRow);
+    const body = document.createElement('tbody');
+    for (const row of rows) {
+      const tr = document.createElement('tr');
+      const th = document.createElement('th');
+      th.scope = 'row';
+      th.textContent = `List ${row.list}`;
+      const count = document.createElement('td');
+      count.className = 'scanlist-count';
+      this.countCells.set(row.list, count);
+      const cells = [
+        this.cellNode(row.enabled, `List ${row.list} enabled`, shared, noteId),
+        this.cellNode(row.priority1, `List ${row.list} priority channel 1`, shared, noteId),
+        this.cellNode(row.priority2, `List ${row.list} priority channel 2`, shared, noteId),
+        count,
+      ];
+      // The column titles, shown in front of each cell when the phone layout stacks the table.
+      cells.forEach((cell, index) => {
+        cell.dataset.label = columns[index + 1];
+      });
+      tr.append(th, ...cells);
+      body.append(tr);
+    }
+    table.append(caption, head, body);
+    wrap.append(table);
+    return wrap;
+  }
+
+  /** One control cell of the scan list table (empty when the schema lacks the setting). */
+  private cellNode(field: SettingField | null, ariaLabel: string, shared: SharedNote[], noteId: (note: SharedNote) => string): HTMLElement {
+    const td = document.createElement('td');
+    if (field === null) {
+      td.textContent = '—';
+      return td;
+    }
+    this.fields.push(field);
+    const id = `${this.prefix}-${field.id}`;
+    const model = rowModel(field, null);
+    td.className = 'scanlist-cell';
+    td.classList.toggle('readonly', field.readOnly);
+    td.classList.toggle('invalid', field.invalid);
+    this.hosts.set(field.id, td);
+    const notes = this.notesOf(field, model, id, shared, noteId);
+    const body = document.createElement('div');
+    body.className = 'scanlist-cell-body';
+    body.append(this.controlNode(field, model, id, notes.describedBy, ariaLabel, null));
+    if (!field.readOnly) {
+      body.append(this.badge(field));
+    }
+    body.append(...notes.nodes);
+    td.append(body);
+    return td;
+  }
+
+  /**
+   * The control of a setting: a switch, a select or an input (registered in inputs), or for a read-only setting a
+   * lock with the plain value and no form control at all.
+   * @param ariaLabel The accessible name when no label element points at the control (table cells), else null.
+   * @param labelId The id of the row label (named by it when the setting is read-only), else null.
+   */
+  private controlNode(field: SettingField, model: RowModel, id: string, describedBy: string[], ariaLabel: string | null,
+    labelId: string | null): HTMLElement {
+    if (model.kind === 'readonly') {
+      const value = document.createElement('span');
+      value.id = id;
+      value.className = 'readonly-value';
+      const lock = document.createElement('span');
+      lock.className = 'lock';
+      lock.setAttribute('aria-hidden', 'true');
+      lock.textContent = '\u{1F512}';
+      const text = document.createElement('span');
+      text.className = 'readonly-text';
+      text.textContent = model.displayValue;
+      text.title = model.displayValue;
+      if (ariaLabel !== null) {
+        value.setAttribute('aria-label', `${ariaLabel}: ${model.displayValue}`);
+      } else if (labelId !== null) {
+        value.setAttribute('aria-labelledby', `${labelId} ${id}-text`);
+        text.id = `${id}-text`;
+      }
+      if (describedBy.length > 0) {
+        value.setAttribute('aria-describedby', describedBy.join(' '));
+      }
+      value.append(lock, text);
+      return value;
+    }
+
+    let input: Control;
+    let node: HTMLElement;
+    if (model.kind === 'select') {
       const select = document.createElement('select');
       for (const option of field.options) {
-        const node = document.createElement('option');
-        node.value = option.value;
-        node.textContent = option.disabled && option.disabledReason ? `${option.label} (${option.disabledReason})` : option.label;
+        const item = document.createElement('option');
+        item.value = option.value;
+        item.textContent = option.disabled && option.disabledReason ? `${option.label} (${option.disabledReason})` : option.label;
         // A disabled option that is already set stays selectable as the current value.
-        node.disabled = option.disabled && option.value !== field.value;
-        select.append(node);
+        item.disabled = option.disabled && option.value !== field.value;
+        select.append(item);
       }
       select.value = field.value;
       input = select;
-    } else if (kind === 'toggle') {
+      node = select;
+    } else if (model.kind === 'toggle') {
       const box = document.createElement('input');
       box.type = 'checkbox';
+      box.className = 'switch-input';
+      box.setAttribute('role', 'switch');
       box.checked = field.value === 'true';
+      const state = document.createElement('span');
+      state.className = 'switch-state';
+      state.setAttribute('aria-hidden', 'true');
+      const wrap = document.createElement('span');
+      wrap.className = 'switch-wrap';
+      wrap.append(box, state);
       input = box;
+      node = wrap;
     } else {
       const text = document.createElement('input');
-      if (kind === 'number') {
+      if (model.kind === 'number') {
         text.type = 'number';
         text.step = '1';
         if (field.min !== null) {
@@ -202,30 +471,23 @@ export class SettingsForm {
       }
       text.value = field.value;
       input = text;
+      node = text;
     }
     input.id = id;
-    input.disabled = field.readOnly;
-    if (notes.length > 0) {
-      input.setAttribute('aria-describedby', notes.map((n) => n.id).join(' '));
+    if (ariaLabel !== null) {
+      input.setAttribute('aria-label', ariaLabel);
     }
-    input.addEventListener(kind === 'toggle' || kind === 'select' ? 'change' : 'input', () => {
+    if (describedBy.length > 0) {
+      input.setAttribute('aria-describedby', describedBy.join(' '));
+    }
+    input.addEventListener(model.kind === 'toggle' || model.kind === 'select' ? 'change' : 'input', () => {
+      this.decorate(field, input);
       this.markDirty();
       this.changed();
     });
     this.inputs.set(field.id, input);
-
-    if (kind === 'toggle') {
-      label.classList.add('check');
-      label.prepend(input, ' ');
-      wrapper.append(label, ...notes);
-    } else {
-      wrapper.append(label, input, ...notes);
-    }
-    return wrapper;
-  }
-
-  private display(field: SettingField, value: string): string {
-    return field.options.find((option) => option.value === value)?.label ?? value;
+    this.decorate(field, input);
+    return node;
   }
 }
 
@@ -247,6 +509,8 @@ export async function writeSettings(
     result.textContent = `The changes cannot be previewed: ${errorMessage(preview.error, preview.status)}`;
     return false;
   }
+  // The dialog shows the preview; no stale "Preparing" line below it.
+  result.textContent = '';
   if (!(await bar.dialog.confirm(preview.body))) {
     result.textContent = 'Cancelled; nothing was written.';
     return false;

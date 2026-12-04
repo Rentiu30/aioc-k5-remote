@@ -13,7 +13,9 @@ namespace AiocK5Remote.Server.Realtime;
 /// <c>{ type:"tx", id, action:"arm"|"disarm" }</c>,
 /// <c>{ type:"ptt", id, action:"down"|"heartbeat"|"up"|"blocked" }</c> (<c>blocked</c>: a press the page refused
 /// itself, audited and never keyed) and
-/// <c>{ type:"function", id, function }</c>.
+/// <c>{ type:"function", id, function }</c> and
+/// <c>{ type:"control", id, control, slot, value }</c> (a direct control verified on the display; its ack carries a
+/// <c>detail</c> text). The state carries a <c>screen</c> section (both slots, the screen kind, scan, FM, lock and busy flags).
 /// </summary>
 internal static class ControlProtocol
 {
@@ -62,6 +64,54 @@ internal static class ControlProtocol
     /// written.
     /// </summary>
     public const string MemoryBusy = "memory-busy";
+
+    /// <summary>The ack error when the TX frequency of the radio is not known (the main screen is not shown).</summary>
+    public const string FrequencyUnknown = "frequency-unknown";
+
+    /// <summary>The ack error when the active VFO or memory channel is not FM (the firmware transmits only in FM).</summary>
+    public const string NotFm = "not-fm";
+
+    /// <summary>The ack error when the memory channel number cannot be read from the radio display.</summary>
+    public const string ChannelUnknown = "channel-unknown";
+
+    /// <summary>The ack error when a memory channel is shown by name or number only, so its frequency cannot be checked.</summary>
+    public const string ChannelFrequencyHidden = "channel-frequency-hidden";
+
+    /// <summary>The ack error when a memory channel is shown but the radio memory has not been read.</summary>
+    public const string MemoryNotRead = "memory-not-read";
+
+    /// <summary>The ack error when the memory channel on the radio does not match the last memory read.</summary>
+    public const string MemoryMismatch = "memory-mismatch";
+
+    /// <summary>The <c>tx.lastEnd.reason</c> when the radio refused to transmit after the PTT key.</summary>
+    public const string RadioRefused = "radio-refused";
+
+    /// <summary>The ack error for a direct control while a page transmits (or a PTT key request is in flight).</summary>
+    public const string Transmitting = "transmitting";
+
+    /// <summary>The ack error for a direct control while another control or a function macro runs.</summary>
+    public const string Busy = "busy";
+
+    /// <summary>The ack error for a direct control the radio's current screen does not allow (menu, scanner, lock, scan).</summary>
+    public const string NotMainScreen = "not-main-screen";
+
+    /// <summary>The ack error for a direct control with a value the radio cannot take (nothing was sent).</summary>
+    public const string InvalidValue = "invalid-value";
+
+    /// <summary>The ack error for a direct control that needs the slot in VFO mode.</summary>
+    public const string VfoOnly = "vfo-only";
+
+    /// <summary>The ack error for a direct control that needs the slot in memory (MR) mode.</summary>
+    public const string MrOnly = "mr-only";
+
+    /// <summary>The ack error when the display did not show the goal of a direct control after its bounded retries.</summary>
+    public const string GaveUp = "gave-up";
+
+    /// <summary>The ack error for a control id the radio does not have (there is never a PTT or VOX control).</summary>
+    public const string UnknownControl = "unknown-control";
+
+    /// <summary>The ack error for PTT while a direct control or a function macro presses keys on the radio.</summary>
+    public const string RadioBusy = "radio-busy";
 }
 
 /// <summary>The first server message.</summary>
@@ -114,14 +164,15 @@ internal sealed record RectItemDto(double X, double Y, double W, double H) : Ite
 internal sealed record StatusDto(bool Tx, bool Rx, double? Battery, IReadOnlyList<string> Indicators);
 
 /// <summary>The S-meter section.</summary>
-internal sealed record SignalDto(int Level, int Over);
+internal sealed record SignalDto(int Level, int Over, int? Dbm);
 
-/// <summary>The reply to a client command.</summary>
+/// <summary>The reply to a client command; <paramref name="Detail"/> is the result text of a direct control.</summary>
 internal sealed record AckMessage(
     string Type,
     JsonElement? Id,
     bool Ok,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Error);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Error,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Detail = null);
 
 /// <summary>A client message as received; every field is optional.</summary>
 internal sealed class ClientMessage
@@ -140,6 +191,50 @@ internal sealed class ClientMessage
 
     /// <summary>Gets or sets the function id of a <c>function</c> message.</summary>
     public string? Function { get; set; }
+
+    /// <summary>Gets or sets the control id of a <c>control</c> message (for example <c>set-power</c>).</summary>
+    public string? Control { get; set; }
+
+    /// <summary>
+    /// Gets or sets the slot of a <c>control</c> message: 0 = A, 1 = B, absent or null for the main slot. Kept as JSON so a
+    /// message of another type with an unrelated field of that name still parses.
+    /// </summary>
+    public JsonElement? Slot { get; set; }
+
+    /// <summary>
+    /// Gets or sets the value of a <c>control</c> message (for example <c>H</c> or a frequency in Hz; a JSON number is taken
+    /// as its text). Kept as JSON for the same reason as <see cref="Slot"/>.
+    /// </summary>
+    public JsonElement? Value { get; set; }
+
+    /// <summary>Read <see cref="Slot"/>.</summary>
+    /// <param name="slot">The slot, or <see langword="null"/> when absent.</param>
+    /// <returns><see langword="false"/> when the slot is present but not an integer.</returns>
+    public bool TryGetSlot(out int? slot)
+    {
+        slot = null;
+        if (Slot is not { } element || element.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        if (element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out int value))
+        {
+            slot = value;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Read <see cref="Value"/> as text.</summary>
+    /// <returns>The string, the raw text of a number, or <see langword="null"/> when absent or of another kind.</returns>
+    public string? ValueText() => Value switch
+    {
+        { ValueKind: JsonValueKind.String } s => s.GetString(),
+        { ValueKind: JsonValueKind.Number } n => n.GetRawText(),
+        _ => null,
+    };
 }
 
 /// <summary>
@@ -189,6 +284,12 @@ internal sealed record StateMessage(string Type, long Seq)
 
     /// <summary>Gets the TX section of this page.</summary>
     public AiocK5Remote.Server.Tx.TxView? Tx { get; init; }
+
+    /// <summary>Gets a value indicating whether the screen section is present.</summary>
+    public bool HasScreen { get; init; }
+
+    /// <summary>Gets the screen section (both slots of the radio display joined with the last memory read).</summary>
+    public AiocK5Remote.Server.Radio.ScreenDto? Screen { get; init; }
 }
 
 /// <summary>Serialises control messages with the source-generated <see cref="ControlJsonContext"/>.</summary>
@@ -262,6 +363,12 @@ internal static class ControlSerializer
                 JsonSerializer.Serialize(writer, message.Tx, context.TxView);
             }
 
+            if (message.HasScreen)
+            {
+                writer.WritePropertyName("screen");
+                JsonSerializer.Serialize(writer, message.Screen, context.ScreenDto);
+            }
+
             writer.WriteEndObject();
         }
 
@@ -294,4 +401,5 @@ internal static class ControlSerializer
 [JsonSerializable(typeof(StatusDto))]
 [JsonSerializable(typeof(SignalDto))]
 [JsonSerializable(typeof(AiocK5Remote.Server.Tx.TxView))]
+[JsonSerializable(typeof(AiocK5Remote.Server.Radio.ScreenDto))]
 internal sealed partial class ControlJsonContext : JsonSerializerContext;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Laurentiu Nitu (YO8CZO)
+using System.Globalization;
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -7,8 +8,10 @@ using AiocK5Remote.Core.Mirror;
 using AiocK5Remote.Core.Radios;
 using AiocK5Remote.Core.Safety;
 using AiocK5Remote.Radios.Quansheng.Eeprom;
+using AiocK5Remote.Radios.Quansheng.Mirror;
 using AiocK5Remote.Server.Aioc;
 using AiocK5Remote.Server.Auth;
+using AiocK5Remote.Server.Memory;
 using AiocK5Remote.Server.Radio;
 using AiocK5Remote.Server.Tx;
 
@@ -17,9 +20,9 @@ namespace AiocK5Remote.Server.Realtime;
 /// <summary>
 /// Serves one <c>/ws/control</c> socket (one browser page): <c>hello</c>, then a <c>snapshot</c>, then coalesced deltas
 /// (at most one per 50 ms, only the changed rows and sections). Commands: keypad keys, TX arm/disarm, PTT
-/// down/heartbeat/up (through <see cref="TxCoordinator"/> and the TX guard) and one-click radio functions. A key this
-/// socket holds is released and its transmission unkeyed when the socket closes. There is no register, XVFO, EEPROM or
-/// VOX command.
+/// down/heartbeat/up (through <see cref="TxCoordinator"/> and the TX guard), one-click radio functions and direct controls
+/// (verified on the display, refused while a page transmits). A key this socket holds is released and its transmission
+/// unkeyed when the socket closes. There is no register, XVFO, EEPROM, PTT-key or VOX command.
 /// </summary>
 internal sealed class ControlSocketHandler
 {
@@ -36,6 +39,7 @@ internal sealed class ControlSocketHandler
     private readonly TxGuard _txGuard;
     private readonly TxCoordinator _tx;
     private readonly AiocAlertMonitor? _aiocAlert;
+    private readonly RadioMemoryChannels? _memory;
     private readonly SessionRegistry _sessions;
     private readonly string _sessionId;
     private readonly TxConnection _connection;
@@ -60,6 +64,7 @@ internal sealed class ControlSocketHandler
     /// <param name="time">Clock for coalescing and rate limiting.</param>
     /// <param name="logger">Logger.</param>
     /// <param name="aiocAlert">The AIOC alert (shown in the TX alert banner), or <see langword="null"/>.</param>
+    /// <param name="memory">The last memory read (joined into the screen section), or <see langword="null"/>.</param>
     public ControlSocketHandler(
         WebSocket socket,
         RadioHost radio,
@@ -70,7 +75,8 @@ internal sealed class ControlSocketHandler
         string username,
         TimeProvider time,
         ILogger logger,
-        AiocAlertMonitor? aiocAlert = null)
+        AiocAlertMonitor? aiocAlert = null,
+        RadioMemoryChannels? memory = null)
     {
         ArgumentNullException.ThrowIfNull(socket);
         ArgumentNullException.ThrowIfNull(radio);
@@ -91,6 +97,7 @@ internal sealed class ControlSocketHandler
         _time = time;
         _logger = logger;
         _aiocAlert = aiocAlert;
+        _memory = memory;
     }
 
     /// <summary>Gets the connection id sent in <c>hello</c>.</summary>
@@ -135,6 +142,18 @@ internal sealed class ControlSocketHandler
 
         _txGuard.Escalated += OnEscalated;
         _tx.Changed += OnChanged;
+        var driver = _radio.QuanshengDriver;
+        if (driver is not null)
+        {
+            driver.ControlRunningChanged += OnChanged;
+            driver.Eeprom.Changed += OnChanged;
+        }
+
+        if (_memory is not null)
+        {
+            _memory.Changed += OnChanged;
+        }
+
         Task updates = Task.CompletedTask;
         try
         {
@@ -157,6 +176,17 @@ internal sealed class ControlSocketHandler
 
             _txGuard.Escalated -= OnEscalated;
             _tx.Changed -= OnChanged;
+            if (driver is not null)
+            {
+                driver.ControlRunningChanged -= OnChanged;
+                driver.Eeprom.Changed -= OnChanged;
+            }
+
+            if (_memory is not null)
+            {
+                _memory.Changed -= OnChanged;
+            }
+
             await cancellation.CancelAsync().ConfigureAwait(false);
             try
             {
@@ -235,7 +265,8 @@ internal sealed class ControlSocketHandler
     {
         var state = _radio.Mirror?.CurrentState
             ?? new MirrorState(0, RadioConnectionState.Disconnected, null, null, false, DisplaySnapshot.Empty, null, null);
-        return new MirrorView(state, CombineAlerts(TxAlert(_txGuard.Health), _aiocAlert?.AlertText), _tx.ViewFor(_connection));
+        var screen = _memory is null ? null : RadioScreenView.For(_radio, _memory);
+        return new MirrorView(state, CombineAlerts(TxAlert(_txGuard.Health), _aiocAlert?.AlertText), _tx.ViewFor(_connection), screen);
     }
 
     private void OnChanged(object? sender, EventArgs e) => _dirty.Writer.TryWrite(true);
@@ -352,6 +383,9 @@ internal sealed class ControlSocketHandler
             case "function":
                 await HandleFunctionAsync(message, id, token).ConfigureAwait(false);
                 break;
+            case "control":
+                await HandleControlAsync(message, id, token).ConfigureAwait(false);
+                break;
             default:
                 await AckAsync(id, ControlProtocol.UnknownCommand, token).ConfigureAwait(false);
                 break;
@@ -449,6 +483,91 @@ internal sealed class ControlSocketHandler
         }
     }
 
+    // A direct control takes up to a few seconds (verify, retries): it runs beside the receive loop like a function, so PTT
+    // up and heartbeats are never delayed; it is refused at once while a page transmits or the radio memory is busy.
+    private async Task HandleControlAsync(ClientMessage message, JsonElement? id, CancellationToken token)
+    {
+        if (!QuanshengControlRequest.IsKnown(message.Control))
+        {
+            await AckAsync(id, ControlProtocol.UnknownControl, token).ConfigureAwait(false);
+            return;
+        }
+
+        var driver = _radio.QuanshengDriver;
+        if (driver is null || driver.State != RadioConnectionState.Connected)
+        {
+            await AckAsync(id, ControlProtocol.NotConnected, token).ConfigureAwait(false);
+            return;
+        }
+
+        if (!message.TryGetSlot(out int? requestedSlot)
+            || !QuanshengControlRequest.TryParse(message.Control, requestedSlot, message.ValueText(), out var request, out var invalid))
+        {
+            await AckAsync(id, ControlProtocol.InvalidValue, token, $"The slot or value of the control {message.Control} is not valid.").ConfigureAwait(false);
+            return;
+        }
+
+        if (_tx.IsTransmitting)
+        {
+            await AckAsync(id, ControlProtocol.Transmitting, token, "A page is transmitting; radio controls are locked until PTT is released.").ConfigureAwait(false);
+            return;
+        }
+
+        if (_radio.Memory?.IsBusy == true)
+        {
+            await AckAsync(id, ControlProtocol.MemoryBusy, token, "The radio memory is being read or written; try again when it has finished.").ConfigureAwait(false);
+            return;
+        }
+
+        if (request.Kind == QuanshengControlKind.SetFrequency && (request.Slot ?? driver.MainScreen?.MainSlot) is int slot)
+        {
+            // The radio rounds a typed frequency to the step of the VFO of the new band: take it from the last memory read.
+            request = request with { Step10Hz = RadioScreenView.VfoStep10Hz(_memory?.Current, slot, long.Parse(request.Value!, CultureInfo.InvariantCulture)) };
+        }
+
+        lock (_functionGate)
+        {
+            _function = _function.IsCompleted
+                ? RunControlAsync(driver, request, message.Control!, id, token)
+                : Task.WhenAll(_function, RunControlAsync(driver, request, message.Control!, id, token));
+        }
+    }
+
+    private async Task RunControlAsync(QuanshengMirrorDriver driver, QuanshengControlRequest request, string control, JsonElement? id, CancellationToken token)
+    {
+        string? error;
+        string? detail;
+        try
+        {
+            var result = await driver.ExecuteControlAsync(request, token).ConfigureAwait(false);
+            error = result.Ok ? null : result.Error;
+            detail = result.Message;
+            if (!result.Ok)
+            {
+                _logger.LogWarning("Radio control {Control} failed: {Error} ({Detail}).", control, result.Error, result.Message);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Radio control {Control} failed.", control);
+            error = ControlProtocol.Failed;
+            detail = null;
+        }
+
+        try
+        {
+            await AckAsync(id, error, token, detail).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or WebSocketException or InvalidOperationException or ObjectDisposedException)
+        {
+            // The socket is closing.
+        }
+    }
+
     private async Task AwaitFunctionAsync()
     {
         Task function;
@@ -530,8 +649,8 @@ internal sealed class ControlSocketHandler
         await AckAsync(id, error, token).ConfigureAwait(false);
     }
 
-    private Task AckAsync(JsonElement? id, string? error, CancellationToken token) =>
-        SendAsync(ControlSerializer.Serialize(new AckMessage("ack", id, error is null, error)), token);
+    private Task AckAsync(JsonElement? id, string? error, CancellationToken token, string? detail = null) =>
+        SendAsync(ControlSerializer.Serialize(new AckMessage("ack", id, error is null, error, detail)), token);
 
     private async Task SendAsync(byte[] utf8, CancellationToken token)
     {

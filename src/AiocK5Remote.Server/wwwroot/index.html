@@ -11,6 +11,7 @@
 </head>
 <body class="app-page">
   <header class="topbar">
+    <!-- The radio name shows here only on very wide windows; it is always in the Radio menu. -->
     <div class="brand">
       <h1 class="app-title">aioc-k5-remote</h1>
       <span id="radio-name" class="radio-name"></span>
@@ -32,6 +33,7 @@
           <label for="volume">Volume</label>
           <input id="volume" type="range" min="0" max="1" step="0.05" value="0.8">
           <button id="mute" type="button" class="secondary" aria-pressed="false">Mute</button>
+          <label class="check"><input id="rx-gate" type="checkbox" checked> Mute when nothing is received</label>
         </div>
       </div>
 
@@ -42,7 +44,7 @@
             <legend>Microphone (this PC)</legend>
             <button id="mic-enable" type="button">Enable microphone</button>
             <label for="mic-device">Input</label>
-            <select id="mic-device" disabled></select>
+            <select id="mic-device" disabled><option value="">Enable the microphone first</option></select>
             <label for="mic-gain">Mic gain</label>
             <input id="mic-gain" type="range" min="0" max="2" step="0.05" value="1">
             <label class="check"><input id="mic-echo" type="checkbox" aria-describedby="mic-options-help"> Echo cancellation</label>
@@ -50,16 +52,6 @@
             <label class="check"><input id="mic-agc" type="checkbox" aria-describedby="mic-options-help"> Automatic gain control</label>
             <p id="mic-options-help" class="help">Keyboard: focus an option and press Enter (Space is PTT).</p>
           </fieldset>
-        </div>
-      </div>
-
-      <div class="menu" data-panel="tx" hidden>
-        <button id="menu-tx-button" type="button" class="menu-button" aria-expanded="false" aria-controls="menu-tx">TX</button>
-        <div id="menu-tx" class="menu-panel" role="group" aria-labelledby="menu-tx-button" hidden>
-          <label class="switch"><input id="tx-arm" type="checkbox" disabled aria-describedby="tx-arm-help"> Arm TX on this page</label>
-          <p id="tx-arm-help" class="help">Keyboard: focus the switch and press Enter (Space is PTT).</p>
-          <h2 id="tx-safeguards-title" class="menu-heading">Safeguards (read-only)</h2>
-          <dl id="tx-safeguards" class="kv" aria-labelledby="tx-safeguards-title"></dl>
         </div>
       </div>
 
@@ -86,14 +78,15 @@
           <div id="mic-mini-bar" class="mini-bar"></div>
         </div>
       </div>
-      <span id="tx-indicator" class="tx-ind tx-ind-no-link" data-panel="tx" hidden>NO LINK</span>
+      <button id="quick-audio" type="button" class="secondary quick-toggle" data-panel="rx-audio" aria-pressed="false" title="Start or stop the RX audio (remembered for the next visit)" hidden>Audio off</button>
+      <button id="quick-arm" type="button" class="secondary quick-toggle" data-panel="tx" aria-pressed="false" title="Arm or disarm TX on this page (remembered for the next visit); the TX menu lists the safeguards" hidden>Arm TX</button>
       <button id="fullscreen" type="button" class="secondary" aria-pressed="false" hidden>Fullscreen</button>
       <button id="logout" type="button" class="secondary">Log out</button>
     </div>
 
     <div id="tx-notice" class="tx-notice" role="alert" hidden>
       <span id="tx-notice-text"></span>
-      <button id="tx-notice-arm" type="button" class="secondary" aria-controls="menu-tx" hidden>Arm TX…</button>
+      <button id="tx-notice-arm" type="button" class="secondary" hidden>Arm TX</button>
     </div>
   </header>
 
@@ -106,7 +99,9 @@
 
   <main class="views">
     <section id="view-operate" class="view view-operate" role="tabpanel" aria-labelledby="tab-operate" tabindex="0">
-      <dl class="readouts">
+      <!-- Without slot cards only: with them, the TX frequency is in the transmit panel, the battery in the status bar,
+           the signal in the slot cards and the TX state in the top bar. -->
+      <dl id="readouts" class="readouts">
         <div class="tile" data-panel="frequency" hidden>
           <dt>TX frequency</dt>
           <dd><span id="frequency-value" class="readout-value" aria-live="off">—</span></dd>
@@ -131,82 +126,255 @@
       </dl>
 
       <div class="operate-grid">
-        <section class="panel panel-display" data-panel="lcd" hidden aria-labelledby="display-title">
-          <h2 id="display-title" class="panel-title">Display</h2>
-          <div class="lcd-frame">
-            <canvas id="lcd" class="lcd" width="1024" height="512" aria-hidden="true"></canvas>
-            <p id="lcd-waiting" class="lcd-waiting" role="status">Connecting to the server…</p>
-            <div id="lcd-text" class="visually-hidden" aria-live="off" aria-label="Radio display text"></div>
-          </div>
-          <ul id="status-indicators" class="indicators" aria-label="Status indicators"></ul>
-        </section>
-
-        <section class="panel panel-keypad" data-panel="keypad" hidden aria-labelledby="keypad-title">
-          <h2 id="keypad-title" class="panel-title">Keypad</h2>
-          <div id="keypad" class="keypad" role="group" aria-label="Radio keypad">
-            <!-- Small labels: the secondary (F + key) functions printed on the UV-K5 keypad; custom firmware may differ.
-                 The title shows the PC keyboard shortcut. Side keys on the left, like on the radio. -->
-            <div class="keypad-side">
-              <button type="button" class="key key-side" data-key="side1" aria-label="Side key 1">SIDE1</button>
-              <button type="button" class="key key-side" data-key="side2" aria-label="Side key 2">SIDE2</button>
+        <div class="operate-main">
+          <section id="slots" class="slots" data-panel="slots" hidden aria-label="Radio slots">
+            <div class="slot-cards">
+              <article id="slot-a" class="slot-card" data-slot="0" aria-labelledby="slot-a-title">
+                <header class="slot-head">
+                  <h3 id="slot-a-title" class="slot-title"><span class="visually-hidden">Slot </span>A</h3>
+                  <span id="slot-a-tag" class="slot-tag" hidden>TX</span>
+                  <div id="slot-a-mode" class="segmented" role="radiogroup" aria-label="VFO or memory mode">
+                    <button id="slot-a-mode-vfo" type="button" role="radio" aria-checked="false">VFO</button>
+                    <button id="slot-a-mode-mr" type="button" role="radio" aria-checked="false">MR</button>
+                  </div>
+                  <button id="slot-a-activate" type="button" class="secondary slot-activate" aria-pressed="false">Use for TX</button>
+                </header>
+                <div class="slot-body">
+                  <p class="slot-name"><span id="slot-a-heading" class="slot-heading"></span> <span id="slot-a-channel-text" class="slot-channel-text"></span></p>
+                  <p id="slot-a-freq-view" class="slot-freq"><span id="slot-a-freq-main">—</span><small id="slot-a-freq-small"></small><span class="slot-unit"> MHz</span></p>
+                  <p id="slot-a-tx" class="slot-tx"></p>
+                  <div class="slot-info">
+                    <span id="slot-a-rxonly" class="chip chip-rxonly" title="The firmware transmits only in FM" hidden>RX only</span>
+                    <ul id="slot-a-chips" class="chips" aria-label="Slot A details"></ul>
+                  </div>
+                  <div id="slot-a-smeter" class="smeter slot-smeter" role="meter" aria-label="Slot A signal" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0">
+                    <div id="slot-a-smeter-bar" class="smeter-bar"></div>
+                    <span id="slot-a-smeter-label" class="smeter-label">S0</span>
+                  </div>
+                </div>
+                <div class="slot-controls">
+                  <div class="slot-row slot-tune">
+                    <select id="slot-a-channel" class="slot-channel" aria-label="Memory channel" aria-describedby="slot-a-channel-help" disabled hidden></select>
+                    <input id="slot-a-freq" class="freq-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-ptt-space aria-label="Frequency in MHz" aria-describedby="freq-help" hidden>
+                    <button id="slot-a-down" type="button" class="step-button" aria-label="Step down">&#9660;</button>
+                    <button id="slot-a-up" type="button" class="step-button" aria-label="Step up">&#9650;</button>
+                  </div>
+                  <p id="slot-a-channel-help" class="help" hidden>Read the radio memory on the Memory tab to pick channels by name here; &#9650; and &#9660; step through the channels.</p>
+                  <div class="slot-row">
+                    <div id="slot-a-bands" class="band-buttons" role="group" aria-label="Band">
+                      <button id="slot-a-band-2m" type="button" aria-pressed="false">2 m</button>
+                      <button id="slot-a-band-70cm" type="button" aria-pressed="false">70 cm</button>
+                      <div class="band-other">
+                        <button id="slot-a-band-other" type="button" aria-expanded="false" aria-controls="slot-a-band-menu">Other &#9662;</button>
+                        <ul id="slot-a-band-menu" class="band-menu" hidden>
+                          <li><button type="button" data-band="0">F1 18-108 MHz</button></li>
+                          <li><button type="button" data-band="1">F2 108-137 MHz</button></li>
+                          <li><button type="button" data-band="3">F4 174-350 MHz</button></li>
+                          <li><button type="button" data-band="4">F5 350-400 MHz</button></li>
+                          <li><button type="button" data-band="6">F7 470-1300 MHz</button></li>
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="slot-row">
+                    <div id="slot-a-power" class="segmented power" role="radiogroup" aria-label="Transmit power">
+                      <button id="slot-a-power-h" type="button" role="radio" aria-checked="false" data-power="H">H</button>
+                      <button id="slot-a-power-m" type="button" role="radio" aria-checked="false" data-power="M">M</button>
+                      <button id="slot-a-power-l" type="button" role="radio" aria-checked="false" data-power="L">L</button>
+                    </div>
+                    <button id="slot-a-reverse" type="button" class="reverse" aria-pressed="false" title="Reverse: swap RX and TX of the repeater offset">REV</button>
+                  </div>
+                </div>
+                <p id="slot-a-status" class="slot-status" role="status" aria-live="polite"></p>
+              </article>
+              <article id="slot-b" class="slot-card" data-slot="1" aria-labelledby="slot-b-title">
+                <header class="slot-head">
+                  <h3 id="slot-b-title" class="slot-title"><span class="visually-hidden">Slot </span>B</h3>
+                  <span id="slot-b-tag" class="slot-tag" hidden>TX</span>
+                  <div id="slot-b-mode" class="segmented" role="radiogroup" aria-label="VFO or memory mode">
+                    <button id="slot-b-mode-vfo" type="button" role="radio" aria-checked="false">VFO</button>
+                    <button id="slot-b-mode-mr" type="button" role="radio" aria-checked="false">MR</button>
+                  </div>
+                  <button id="slot-b-activate" type="button" class="secondary slot-activate" aria-pressed="false">Use for TX</button>
+                </header>
+                <div class="slot-body">
+                  <p class="slot-name"><span id="slot-b-heading" class="slot-heading"></span> <span id="slot-b-channel-text" class="slot-channel-text"></span></p>
+                  <p id="slot-b-freq-view" class="slot-freq"><span id="slot-b-freq-main">—</span><small id="slot-b-freq-small"></small><span class="slot-unit"> MHz</span></p>
+                  <p id="slot-b-tx" class="slot-tx"></p>
+                  <div class="slot-info">
+                    <span id="slot-b-rxonly" class="chip chip-rxonly" title="The firmware transmits only in FM" hidden>RX only</span>
+                    <ul id="slot-b-chips" class="chips" aria-label="Slot B details"></ul>
+                  </div>
+                  <div id="slot-b-smeter" class="smeter slot-smeter" role="meter" aria-label="Slot B signal" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0">
+                    <div id="slot-b-smeter-bar" class="smeter-bar"></div>
+                    <span id="slot-b-smeter-label" class="smeter-label">S0</span>
+                  </div>
+                </div>
+                <div class="slot-controls">
+                  <div class="slot-row slot-tune">
+                    <select id="slot-b-channel" class="slot-channel" aria-label="Memory channel" aria-describedby="slot-b-channel-help" disabled hidden></select>
+                    <input id="slot-b-freq" class="freq-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-ptt-space aria-label="Frequency in MHz" aria-describedby="freq-help" hidden>
+                    <button id="slot-b-down" type="button" class="step-button" aria-label="Step down">&#9660;</button>
+                    <button id="slot-b-up" type="button" class="step-button" aria-label="Step up">&#9650;</button>
+                  </div>
+                  <p id="slot-b-channel-help" class="help" hidden>Read the radio memory on the Memory tab to pick channels by name here; &#9650; and &#9660; step through the channels.</p>
+                  <div class="slot-row">
+                    <div id="slot-b-bands" class="band-buttons" role="group" aria-label="Band">
+                      <button id="slot-b-band-2m" type="button" aria-pressed="false">2 m</button>
+                      <button id="slot-b-band-70cm" type="button" aria-pressed="false">70 cm</button>
+                      <div class="band-other">
+                        <button id="slot-b-band-other" type="button" aria-expanded="false" aria-controls="slot-b-band-menu">Other &#9662;</button>
+                        <ul id="slot-b-band-menu" class="band-menu" hidden>
+                          <li><button type="button" data-band="0">F1 18-108 MHz</button></li>
+                          <li><button type="button" data-band="1">F2 108-137 MHz</button></li>
+                          <li><button type="button" data-band="3">F4 174-350 MHz</button></li>
+                          <li><button type="button" data-band="4">F5 350-400 MHz</button></li>
+                          <li><button type="button" data-band="6">F7 470-1300 MHz</button></li>
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="slot-row">
+                    <div id="slot-b-power" class="segmented power" role="radiogroup" aria-label="Transmit power">
+                      <button id="slot-b-power-h" type="button" role="radio" aria-checked="false" data-power="H">H</button>
+                      <button id="slot-b-power-m" type="button" role="radio" aria-checked="false" data-power="M">M</button>
+                      <button id="slot-b-power-l" type="button" role="radio" aria-checked="false" data-power="L">L</button>
+                    </div>
+                    <button id="slot-b-reverse" type="button" class="reverse" aria-pressed="false" title="Reverse: swap RX and TX of the repeater offset">REV</button>
+                  </div>
+                </div>
+                <p id="slot-b-status" class="slot-status" role="status" aria-live="polite"></p>
+              </article>
             </div>
-            <div class="keypad-main">
-              <div class="keypad-nav">
-                <button type="button" class="key" data-key="menu" aria-label="Menu" title="Enter">MENU</button>
-                <button type="button" class="key" data-key="up" aria-label="Up" title="Arrow up">&#9650;</button>
-                <button type="button" class="key" data-key="down" aria-label="Down" title="Arrow down">&#9660;</button>
-                <button type="button" class="key" data-key="exit" aria-label="Exit" title="Esc or Backspace">EXIT</button>
+            <p id="freq-help" class="help">Click a card to make it the transmit slot. Frequency: type 145.5 or 145500 and press Enter, Esc reverts; the arrow keys or the mouse wheel change the digit under the caret or the pointer. Space stays PTT in the field.</p>
+            <div id="freq-pad" class="freq-pad" role="group" aria-label="Frequency keypad" hidden>
+              <button type="button" data-pad="1">1</button>
+              <button type="button" data-pad="2">2</button>
+              <button type="button" data-pad="3">3</button>
+              <button type="button" data-pad="4">4</button>
+              <button type="button" data-pad="5">5</button>
+              <button type="button" data-pad="6">6</button>
+              <button type="button" data-pad="7">7</button>
+              <button type="button" data-pad="8">8</button>
+              <button type="button" data-pad="9">9</button>
+              <button type="button" data-pad=".">.</button>
+              <button type="button" data-pad="0">0</button>
+              <button type="button" data-pad="back" aria-label="Delete">&#9003;</button>
+              <button type="button" data-pad="enter" class="freq-pad-enter">Enter</button>
+            </div>
+          </section>
+
+          <!-- The radio's own screens (menu, scanner, FM radio, ...): the mirrored display and the keypad. Opens with
+               "Radio menu" and by itself when the radio leaves its main screen; always shown without slot cards. -->
+          <section id="menu-mode" class="panel menu-mode" hidden aria-labelledby="menu-mode-title">
+            <div class="menu-mode-head">
+              <h2 id="menu-mode-title" class="panel-title">Radio screen</h2>
+              <p id="menu-mode-status" class="help" role="status" aria-live="polite"></p>
+              <button id="menu-mode-done" type="button">Done</button>
+            </div>
+            <div class="menu-mode-grid">
+            <section class="panel panel-display" data-panel="lcd" hidden aria-labelledby="display-title">
+              <h2 id="display-title" class="panel-title">Display</h2>
+              <div class="lcd-frame">
+                <canvas id="lcd" class="lcd" width="1024" height="512" aria-hidden="true"></canvas>
+                <p id="lcd-waiting" class="lcd-waiting" role="status">Connecting to the server…</p>
+                <div id="lcd-text" class="visually-hidden" aria-live="off" aria-label="Radio display text"></div>
               </div>
-              <div class="keypad-digits">
-                <button type="button" class="key" data-key="1" aria-label="1, F: band" title="1">1<small>BAND</small></button>
-                <button type="button" class="key" data-key="2" aria-label="2, F: A/B" title="2">2<small>A/B</small></button>
-                <button type="button" class="key" data-key="3" aria-label="3, F: VFO/MR" title="3">3<small>VFO/MR</small></button>
-                <button type="button" class="key" data-key="4" aria-label="4, F: frequency copy" title="4">4<small>FC</small></button>
-                <button type="button" class="key" data-key="5" aria-label="5" title="5">5</button>
-                <button type="button" class="key" data-key="6" aria-label="6, F: power H/M/L" title="6">6<small>H/M/L</small></button>
-                <button type="button" class="key" data-key="7" aria-label="7, F: VOX" title="7">7<small>VOX</small></button>
-                <button type="button" class="key" data-key="8" aria-label="8, F: reverse" title="8">8<small>R</small></button>
-                <button type="button" class="key" data-key="9" aria-label="9, F: call" title="9">9<small>CALL</small></button>
-                <button type="button" class="key" data-key="star" aria-label="Star, scan" title="*">*<small>SCAN</small></button>
-                <button type="button" class="key" data-key="0" aria-label="0, F: FM radio" title="0">0<small>FM</small></button>
-                <button type="button" class="key" data-key="f" aria-label="F, long press: lock" title="F or #">F<small>#&nbsp;LOCK</small></button>
+              <ul id="status-indicators" class="indicators" aria-label="Status indicators"></ul>
+            </section>
+            <section class="panel panel-keypad" data-panel="keypad" hidden aria-labelledby="keypad-title">
+              <h2 id="keypad-title" class="panel-title">Keypad</h2>
+              <div id="keypad" class="keypad" role="group" aria-label="Radio keypad">
+                <!-- Small labels: the secondary (F + key) functions printed on the UV-K5 keypad; custom firmware may differ.
+                     The title shows the PC keyboard shortcut. The side keys come first in the markup (as on the radio)
+                     but are drawn as a row below the digits, so the MENU/arrow/EXIT row has the full width. -->
+                <div class="keypad-side">
+                  <button type="button" class="key key-side" data-key="side1" aria-label="Side key 1">SIDE1</button>
+                  <button type="button" class="key key-side" data-key="side2" aria-label="Side key 2">SIDE2</button>
+                </div>
+                <div class="keypad-main">
+                  <div class="keypad-nav">
+                    <button type="button" class="key" data-key="menu" aria-label="Menu" title="Enter">MENU</button>
+                    <button type="button" class="key" data-key="up" aria-label="Up" title="Arrow up">&#9650;</button>
+                    <button type="button" class="key" data-key="down" aria-label="Down" title="Arrow down">&#9660;</button>
+                    <button type="button" class="key" data-key="exit" aria-label="Exit" title="Esc or Backspace">EXIT</button>
+                  </div>
+                  <div class="keypad-digits">
+                    <button type="button" class="key" data-key="1" aria-label="1, F: band" title="1">1<small>BAND</small></button>
+                    <button type="button" class="key" data-key="2" aria-label="2, F: A/B" title="2">2<small>A/B</small></button>
+                    <button type="button" class="key" data-key="3" aria-label="3, F: VFO/MR" title="3">3<small>VFO/MR</small></button>
+                    <button type="button" class="key" data-key="4" aria-label="4, F: frequency copy" title="4">4<small>FC</small></button>
+                    <button type="button" class="key" data-key="5" aria-label="5" title="5">5</button>
+                    <button type="button" class="key" data-key="6" aria-label="6, F: power H/M/L" title="6">6<small>H/M/L</small></button>
+                    <button type="button" class="key" data-key="7" aria-label="7, F: VOX" title="7">7<small>VOX</small></button>
+                    <button type="button" class="key" data-key="8" aria-label="8, F: reverse" title="8">8<small>R</small></button>
+                    <button type="button" class="key" data-key="9" aria-label="9, F: call" title="9">9<small>CALL</small></button>
+                    <button type="button" class="key" data-key="star" aria-label="Star; long press: scan; F then star: code scan" title="*">*<small>SCAN</small></button>
+                    <button type="button" class="key" data-key="0" aria-label="0, F: FM radio" title="0">0<small>FM</small></button>
+                    <button type="button" class="key" data-key="f" aria-label="F, long press: lock" title="F or #">F<small>#&nbsp;LOCK</small></button>
+                  </div>
+                </div>
               </div>
+            </section>
             </div>
-          </div>
-        </section>
+          </section>
 
-        <section id="tx-panel" class="panel tx-panel" data-panel="tx" hidden aria-labelledby="tx-title">
-          <h2 id="tx-title" class="panel-title">Transmit</h2>
-          <p id="tx-reason" class="tx-reason"></p>
-          <div class="arm-row">
-            <span class="kv-label">Arm</span>
-            <span id="tx-arm-state" class="arm-state">Not armed.</span>
-            <button id="tx-arm-open" type="button" class="secondary" aria-controls="menu-tx">Arm TX…</button>
-          </div>
-          <div class="ptt-row">
-            <button id="ptt" type="button" class="ptt" aria-disabled="true" aria-describedby="ptt-help">PTT</button>
-            <span id="on-air" class="on-air" aria-hidden="true">ON AIR</span>
-          </div>
-          <p id="ptt-help" class="help">Hold the button, or hold Space while this page has focus; keying starts after a short hold (0.15 s), a tap does not key. Releasing, leaving the page or losing the connection ends the transmission.</p>
-          <p id="tx-state" class="tx-state" role="status" aria-live="polite"></p>
-          <div class="mic-summary">
-            <dl class="kv">
-              <div><dt>Mic</dt><dd id="mic-summary-device">Not enabled</dd></div>
-              <div><dt>Gain</dt><dd id="mic-summary-gain">×1.00</dd></div>
-            </dl>
-            <div id="mic-meter" class="meter" role="meter" aria-label="Microphone level" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60">
-              <div id="mic-meter-bar" class="meter-bar"></div>
+          <section id="actions" class="panel actions" data-panel="slots" hidden aria-labelledby="actions-title">
+            <h2 id="actions-title" class="panel-title">Actions</h2>
+            <div class="action-buttons">
+              <button id="action-scan" type="button" class="action-button" aria-pressed="false" title="Long press of * on the radio: scans the scan list in MR, the band in VFO"><span class="action-label">Scan channels</span><small class="action-state"></small></button>
+              <button id="action-scan-next" type="button" class="action-button" title="Long press of * during a channel scan: the next scan list" hidden><span class="action-label">Next list</span><small class="action-state"></small></button>
+              <button id="action-code-scan" type="button" class="action-button" aria-pressed="false" title="F then *: CTCSS/DCS code scanner"><span class="action-label">Code scan</span><small class="action-state"></small></button>
+              <button id="action-fc" type="button" class="action-button" aria-pressed="false" title="F then 4: frequency counter"><span class="action-label">FC</span><small class="action-state"></small></button>
+              <button id="action-fm" type="button" class="action-button" aria-pressed="false" title="F then 0: FM broadcast radio"><span class="action-label">FM radio</span><small class="action-state"></small></button>
+              <button id="action-call" type="button" class="action-button" title="F then 9: the call channel"><span class="action-label">Call channel</span><small class="action-state"></small></button>
+              <button id="action-lock" type="button" class="action-button" aria-pressed="false" title="Long press of F: keypad lock"><span class="action-label">Lock</span><small class="action-state"></small></button>
+              <button id="action-menu" type="button" class="action-button" aria-expanded="false" aria-controls="menu-mode" title="MENU: the radio menu with the display and the keypad"><span class="action-label">Radio menu</span><small class="action-state"></small></button>
             </div>
-            <button id="mic-open" type="button" class="secondary" aria-controls="menu-mic">Microphone…</button>
-          </div>
-          <p id="tx-limits" class="help">Allowed bands: 144-146 and 430-440 MHz.</p>
-        </section>
+            <p id="actions-status" class="help" role="status" aria-live="polite"></p>
+          </section>
+        </div>
 
-        <section id="functions" class="panel functions" data-panel="functions" hidden aria-labelledby="functions-title">
-          <h2 id="functions-title" class="panel-title">Functions</h2>
-          <!-- Filled from hello: one-click F-functions (F then the key). There is no VOX button. -->
-          <div id="function-buttons" class="function-buttons"></div>
-        </section>
+        <div class="operate-side">
+          <section id="tx-panel" class="panel tx-panel" data-panel="tx" hidden aria-labelledby="tx-title">
+            <h2 id="tx-title" class="panel-title">Transmit</h2>
+            <p id="tx-frequency-row" class="tx-frequency" hidden><span class="kv-label">TX frequency</span> <span id="tx-frequency" class="readout-value">—</span></p>
+            <p id="tx-reason" class="tx-reason"></p>
+            <div id="tx-arm-row" class="arm-row">
+              <span class="kv-label">Arm</span>
+              <span id="tx-arm-state" class="arm-state">Not armed.</span>
+            </div>
+            <div class="ptt-row">
+              <button id="ptt" type="button" class="ptt" aria-disabled="true" aria-describedby="ptt-help">PTT</button>
+              <span id="on-air" class="on-air" aria-hidden="true">ON AIR</span>
+            </div>
+            <p id="tx-state" class="tx-state" role="status" aria-live="polite"></p>
+            <p id="ptt-help" class="help">Hold the button, or hold Space while this page has focus; keying starts after a short hold (0.15 s), a tap does not key. Releasing, leaving the page or losing the connection ends the transmission.</p>
+            <div class="mic-summary">
+              <dl class="kv">
+                <div><dt>Mic</dt><dd id="mic-summary-device">Not enabled</dd></div>
+                <div><dt>Gain</dt><dd id="mic-summary-gain">×1.00</dd></div>
+                <div class="mic-level"><dt>Level</dt><dd>
+                  <div id="mic-meter" class="meter" role="meter" aria-label="Microphone level" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60">
+                    <div id="mic-meter-bar" class="meter-bar"></div>
+                  </div>
+                </dd></div>
+              </dl>
+              <button id="mic-open" type="button" class="secondary" aria-controls="menu-mic">Microphone…</button>
+            </div>
+            <p id="tx-limits" class="help">Allowed bands: 144-146 and 430-440 MHz.</p>
+            <details class="tx-safeguards-box">
+              <summary id="tx-safeguards-title">Safeguards (read-only)</summary>
+              <dl id="tx-safeguards" class="kv" aria-labelledby="tx-safeguards-title"></dl>
+            </details>
+          </section>
+
+          <section id="functions" class="panel functions" data-panel="functions" hidden aria-labelledby="functions-title">
+            <h2 id="functions-title" class="panel-title">Functions</h2>
+            <!-- Filled from hello: one-click F-functions (F then the key). There is no VOX button. -->
+            <div id="function-buttons" class="function-buttons"></div>
+          </section>
+        </div>
       </div>
     </section>
 
@@ -231,6 +399,7 @@
           <label for="memory-restore-backup">Restore a stored backup</label>
           <select id="memory-restore-backup" disabled></select>
           <button id="memory-restore-stored" type="button" class="secondary" disabled aria-describedby="memory-restore-help">Restore…</button>
+          <button id="memory-delete-stored" type="button" class="secondary" disabled title="Delete the chosen backup from the server (the newest downloaded backup is kept: a write needs it)">Delete backup…</button>
           <label for="memory-restore-file">or a backup file (.bin, 8192 bytes)</label>
           <input id="memory-restore-file" type="file" accept=".bin,application/octet-stream" disabled aria-describedby="memory-restore-help">
         </div>
@@ -243,7 +412,7 @@
       <section class="panel" aria-labelledby="settings-title">
         <h2 id="settings-title" class="panel-title">Radio settings</h2>
         <p id="settings-status" class="help" role="status" aria-live="polite"></p>
-        <p class="help">Values come from the last read of the radio. Read-only settings stay visible with the reason aioc-k5-remote does not change them. The scan list settings are on the Memory tab. In a checkbox, press Enter to toggle it (Space is PTT).</p>
+        <p class="help">Values come from the last read of the radio; a changed value is marked "changed" until it is written or discarded. Read-only settings show a lock, their value and the reason aioc-k5-remote does not change them. The scan list settings are on the Memory tab. In a switch, press Enter to toggle it (Space is PTT).</p>
         <div id="settings-form" class="settings-form"></div>
         <div class="memory-actions">
           <button id="settings-reload" type="button" class="secondary">Reload</button>
@@ -318,8 +487,7 @@
 
       <section class="panel" aria-labelledby="scanlists-title">
         <h2 id="scanlists-title" class="panel-title">Scan lists</h2>
-        <p id="scanlists-counts"></p>
-        <p class="help">Channel membership is set per channel (SL1 and SL2 in the channel table). Start the radio's scan with the SCAN function button on the Operate tab.</p>
+        <p class="help">Channel membership is set per channel (SL1 and SL2 in the channel table). To scan, choose the list in SList and press Scan channels on the Operate tab (on the radio: a long press of *). The channel scan visits only the channels of the selected list; ALL visits every channel. In a switch, press Enter to toggle it (Space is PTT).</p>
         <div id="scanlists-form" class="settings-form"></div>
         <div class="memory-actions">
           <button id="scanlists-revert" type="button" class="secondary" disabled>Discard changes</button>
@@ -370,12 +538,13 @@
       <p id="aioc-readonly"></p>
       <div class="aioc-actions">
         <button id="aioc-reload" type="button" class="secondary">Reload</button>
-        <button id="aioc-apply" type="button" disabled>Write changes</button>
-        <button id="aioc-store" type="button" disabled>Store to flash</button>
-        <button id="aioc-defaults" type="button" class="secondary" disabled>Load defaults</button>
+        <button id="aioc-apply" type="button" class="write" disabled>Write changes</button>
+        <button id="aioc-store" type="button" class="write" disabled>Store to flash</button>
+        <button id="aioc-defaults" type="button" class="danger" disabled>Load defaults</button>
       </div>
       <p id="aioc-result" role="status" aria-live="polite"></p>
-      <dialog id="aioc-confirm" aria-labelledby="aioc-confirm-text">
+      <dialog id="aioc-confirm" class="aioc-confirm" aria-labelledby="aioc-confirm-title" aria-describedby="aioc-confirm-text">
+        <h2 id="aioc-confirm-title">AIOC settings</h2>
         <p id="aioc-confirm-text"></p>
         <ul id="aioc-confirm-list"></ul>
         <div class="aioc-actions">
@@ -388,10 +557,10 @@
     <section id="view-log" class="view view-log" role="tabpanel" aria-labelledby="tab-log" tabindex="0" hidden>
       <h2 id="log-title" class="panel-title">TX activity log</h2>
       <div class="log-tools">
-        <label for="log-filter">Filter</label>
-        <input id="log-filter" type="search" autocomplete="off" spellcheck="false">
-        <label for="log-kind">Event</label>
-        <select id="log-kind"><option value="">All events</option></select>
+        <span class="tool-pair"><label for="log-filter">Filter</label>
+        <input id="log-filter" type="search" autocomplete="off" spellcheck="false"></span>
+        <span class="tool-pair"><label for="log-kind">Event</label>
+        <select id="log-kind"><option value="">All events</option></select></span>
         <button id="log-refresh" type="button" class="secondary">Refresh</button>
         <button id="log-export" type="button" disabled>Export CSV</button>
       </div>
@@ -406,6 +575,7 @@
   </main>
 
   <footer class="statusbar">
+    <span id="battery-status" class="battery-status" hidden></span>
     <span id="audio-status" class="audio-status" role="status" aria-live="polite"></span>
     <span id="mic-status" class="audio-status" role="status" aria-live="polite"></span>
   </footer>

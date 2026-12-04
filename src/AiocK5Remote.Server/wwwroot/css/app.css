@@ -127,10 +127,18 @@ input[type="range"] { accent-color: var(--accent); }
 
 .form-error { min-height: 1.4em; margin-top: 0.75rem; color: var(--tx); }
 
+/* No reserved gap under the button until there is an error (the card is centred, so nothing jumps). */
+.form-error:empty { min-height: 0; margin-top: 0; }
+
 /* ---- Console page: top bar ----------------------------------------------------------------------------------- */
 
 .app-page { display: flex; flex-direction: column; min-height: 100vh; }
 
+/* The content column (.views) is at most 84rem wide; the bars line their content up with it. */
+.topbar, .statusbar { padding-inline: max(0.75rem, calc((100% - 84rem) / 2 + 0.75rem)); }
+
+/* Top bar: brand, menus and status on the first row, the tabs on a row of their own below (a tab strip over the
+   content), so nothing is cut and no row is half empty at any width. The brand never shrinks. */
 .topbar {
   position: sticky;
   top: 0;
@@ -139,16 +147,18 @@ input[type="range"] { accent-color: var(--accent); }
   flex-wrap: wrap;
   gap: 0.25rem 0.75rem;
   align-items: center;
-  padding: 0.3rem 0.75rem;
+  padding-block: 0.3rem;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
 }
 
-.brand { display: flex; gap: 0.6rem; align-items: baseline; min-width: 0; }
+.brand { display: flex; flex: none; gap: 0.6rem; align-items: baseline; }
 
-.app-title { font-family: var(--mono); font-size: 1rem; font-weight: 700; letter-spacing: 0.05em; color: var(--accent); }
+.app-title { font-family: var(--mono); font-size: 1rem; font-weight: 700; letter-spacing: 0.05em; color: var(--accent); white-space: nowrap; }
 
+/* The radio name only where the one-row bar has room for it; it is always in the Radio menu. */
 .radio-name {
+  display: none;
   max-width: 16rem;
   overflow: hidden;
   color: var(--dim);
@@ -157,7 +167,14 @@ input[type="range"] { accent-color: var(--accent); }
   white-space: nowrap;
 }
 
-.tabs { display: flex; }
+@media (min-width: 118rem) {
+  .radio-name { display: inline; max-width: 14rem; }
+}
+
+.brand { order: 1; }
+.menus { order: 2; }
+.topbar-status { order: 3; }
+.tabs { order: 4; display: flex; flex: 1 0 100%; margin-top: -0.15rem; }
 
 .tab {
   min-height: 2.25rem;
@@ -184,6 +201,7 @@ input[type="range"] { accent-color: var(--accent); }
 
 .menu-button[aria-expanded="true"] { border-color: var(--line); background: var(--inset); }
 
+/* menus.ts shifts an open panel left when it would leave the window. */
 .menu-panel {
   position: absolute;
   top: calc(100% + 0.3rem);
@@ -191,8 +209,9 @@ input[type="range"] { accent-color: var(--accent); }
   z-index: 30;
   display: grid;
   gap: 0.5rem;
-  min-width: 18rem;
-  max-width: calc(100vw - 1rem);
+  width: max-content;
+  min-width: min(18rem, calc(100vw - 1rem));
+  max-width: min(28rem, calc(100vw - 1rem));
   padding: 0.75rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -221,6 +240,19 @@ input[type="range"] { accent-color: var(--accent); }
   align-items: center;
   margin-left: auto;
 }
+
+/* One-click toggles: RX audio and TX arming. */
+.quick-toggle { min-height: 2.25rem; padding: 0.2rem 0.6rem; font-family: var(--mono); font-size: 0.82rem; }
+
+.quick-toggle[aria-pressed="true"] { border-color: var(--ok); background: rgb(155 214 90 / 14%); color: var(--ok); }
+
+#quick-arm[aria-pressed="true"] { border-color: var(--accent); background: rgb(63 193 176 / 16%); color: var(--accent); }
+
+#quick-arm.on-air { border-color: var(--tx); background: var(--tx); color: var(--bg); font-weight: 700; }
+
+.tx-safeguards-box summary { color: var(--dim); font-size: 0.85rem; cursor: pointer; }
+
+.tx-safeguards-box[open] summary { margin-bottom: 0.4rem; }
 
 .badge { display: inline-flex; gap: 0.4rem; align-items: center; font-size: 0.8rem; }
 
@@ -274,16 +306,23 @@ input[type="range"] { accent-color: var(--accent); }
 .banner-alert { border-left-color: var(--tx); background: rgb(240 85 74 / 14%); color: var(--text); }
 .banner-warning { border-left-color: var(--info); background: rgb(180 140 255 / 12%); color: var(--text); }
 
-/* The "PTT not allowed" notice: the last row of the sticky top bar, so it is visible on every tab. */
+/* The "PTT not allowed" notice: part of the sticky top bar (visible on every tab), drawn just below it over the
+   content, so showing it does not push the page down. */
 .tx-notice {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  inset-inline: max(0.75rem, calc((100% - 84rem) / 2 + 0.75rem));
+  z-index: 25;
   display: flex;
-  flex: 1 0 100%;
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
-  padding: 0.3rem 0.6rem;
-  border-left: 4px solid var(--tx);
-  background: rgb(240 85 74 / 14%);
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--tx);
+  border-left-width: 4px;
+  border-radius: var(--radius);
+  background: #2a1c1b;
+  box-shadow: 0 0.4rem 1.2rem rgb(0 0 0 / 45%);
   font-weight: 600;
 }
 
@@ -354,13 +393,293 @@ input[type="range"] { accent-color: var(--accent); }
 
 .kv dt { color: var(--dim); font-size: 0.85rem; }
 
-.kv dd { margin: 0; font-family: var(--mono); font-size: 0.85rem; overflow-wrap: anywhere; }
+/* Values wrap between words; a single long token breaks only when it cannot fit. */
+.kv dd { margin: 0; font-family: var(--mono); font-size: 0.85rem; overflow-wrap: break-word; min-width: 0; }
 
-/* Operate grid */
+.kv > div.mic-level { align-items: center; }
+
+/* Operate grid: slot cards, the radio screen view and the action row on the left, transmit on the right. */
 .operate-grid { display: grid; gap: 0.75rem; align-items: start; }
+
+.operate-main, .operate-side { display: grid; gap: 0.75rem; align-content: start; min-width: 0; }
 
 @media (min-width: 60rem) {
   .operate-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
+
+/* One column (phone, narrow window): the transmit panel (TX frequency and PTT) first, so PTT is on the first screen;
+   then the slot cards and the action row. An open radio screen view (LCD and keypad) stays on top. */
+@media (max-width: 59.98rem) {
+  .operate-main, .operate-side { display: contents; }
+  #menu-mode { order: 0; }
+  #tx-panel { order: 1; }
+  #slots { order: 2; }
+  #actions { order: 3; }
+  #functions { order: 4; }
+}
+
+/* ---- Slot cards ---------------------------------------------------------------------------------------------- */
+
+.slots { display: grid; gap: 0.5rem; min-width: 0; }
+
+.slot-cards { display: grid; gap: 0.75rem; }
+
+@media (min-width: 60rem) {
+  .slot-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.slot-card {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  min-width: 0;
+  padding: 0.6rem 0.75rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.slot-card:hover { border-color: var(--dim); }
+
+.slot-card.active { border-color: var(--accent); box-shadow: inset 0 3px 0 var(--accent); cursor: default; }
+
+.slot-card.absent { opacity: 0.6; }
+
+.slot-head { display: flex; flex-wrap: wrap; gap: 0.4rem 0.5rem; align-items: center; }
+
+.slot-title {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.slot-card.active .slot-title { border-color: var(--accent); color: var(--accent); }
+
+.slot-tag {
+  padding: 0.05rem 0.4rem;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.slot-activate { margin-left: auto; min-height: 2rem; padding: 0.2rem 0.6rem; font-size: 0.85rem; }
+
+.slot-card.active .slot-activate:disabled { border-color: var(--accent); color: var(--accent); opacity: 1; }
+
+.slot-body { display: grid; gap: 0.3rem; }
+
+.slot-name { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; min-height: 1.4em; }
+
+.slot-heading { font-weight: 600; overflow-wrap: anywhere; }
+
+.slot-card:not(.active) .slot-heading { color: var(--dim); }
+
+.slot-channel-text { color: var(--dim); font-family: var(--mono); font-size: 0.8rem; }
+
+.slot-freq {
+  color: var(--ok);
+  font-family: var(--mono);
+  font-size: clamp(1.7rem, 3.2vw, 2.4rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.slot-freq small { margin-left: 0.1em; font-size: 0.55em; font-weight: 600; }
+
+.slot-unit { color: var(--dim); font-size: 0.4em; font-weight: 500; }
+
+.slot-freq.no-frequency { color: var(--dim); }
+
+.slot-freq.no-frequency .slot-unit { display: none; }
+
+.slot-card:not(.active) .slot-freq { color: rgb(155 214 90 / 75%); }
+
+/* The TX line and the chips keep their space when empty or short, so a card keeps its height while a scan steps
+   through channels with and without an offset, tones or scan-list marks. */
+.slot-tx { min-height: 1.3em; color: var(--text); font-family: var(--mono); font-size: 0.85rem; line-height: 1.3; }
+
+.slot-info { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: flex-start; align-content: flex-start; min-height: calc(2 * 1.3rem + 0.35rem); }
+
+/* MR: the channel name is the large readout (as on the radio in NAME mode), the frequency the line under it. */
+.slot-card.mode-mr .slot-name { flex-wrap: nowrap; min-width: 0; }
+
+.slot-card.mode-mr .slot-heading {
+  overflow: hidden;
+  color: var(--ok);
+  font-family: var(--mono);
+  font-size: clamp(1.5rem, 2.9vw, 2.15rem);
+  font-weight: 700;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slot-card.mode-mr:not(.active) .slot-heading { color: rgb(155 214 90 / 75%); }
+
+.slot-card.mode-mr .slot-channel-text { flex: none; }
+
+.slot-card.mode-mr .slot-freq { font-size: clamp(1.1rem, 1.9vw, 1.4rem); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
+
+.chip {
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.chip-mark { border-color: var(--accent); color: var(--accent); }
+
+.chip-warn, .chip-rxonly { border-color: var(--info); color: var(--info); }
+
+.chip-rxonly { font-weight: 700; }
+
+.slot-smeter { height: 1.1rem; }
+
+.slot-smeter .smeter-label { font-size: 0.7rem; }
+
+.slot-controls { display: grid; gap: 0.45rem; cursor: default; }
+
+.slot-row { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+
+.slot-tune > select, .slot-tune > input { flex: 1 1 9rem; min-width: 0; }
+
+.freq-input {
+  font-family: var(--mono);
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.freq-input[readonly] { color: var(--dim); }
+
+.step-button { min-width: 2.5rem; font-family: var(--mono); }
+
+/* Segmented switches (VFO/MR, H/M/L) and the band buttons: the checked or current choice is filled. */
+.segmented { display: inline-flex; }
+
+.segmented > button { min-width: 2.5rem; min-height: 2rem; padding: 0.2rem 0.6rem; border-radius: 0; font-family: var(--mono); font-weight: 700; }
+
+.segmented > button + button { margin-left: -1px; }
+
+.segmented > button:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+
+.segmented > button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+
+.segmented > button[aria-checked="true"], .band-buttons button[aria-pressed="true"], .band-buttons button.current,
+.reverse[aria-pressed="true"] {
+  position: relative;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.segmented > button[aria-checked="true"]:disabled, .band-buttons button[aria-pressed="true"]:disabled,
+.band-buttons button.current:disabled, .reverse[aria-pressed="true"]:disabled { opacity: 0.6; }
+
+.power > button[aria-checked="true"][data-power="H"] { border-color: var(--tx); background: var(--tx); }
+
+.band-buttons { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+
+.band-buttons button { min-height: 2rem; padding: 0.2rem 0.6rem; font-family: var(--mono); }
+
+.band-other { position: relative; }
+
+.band-menu {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  z-index: 15;
+  display: grid;
+  gap: 0.25rem;
+  min-width: 12rem;
+  margin: 0;
+  padding: 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 45%);
+  list-style: none;
+}
+
+.band-menu button { width: 100%; text-align: left; }
+
+.reverse { min-height: 2rem; padding: 0.2rem 0.6rem; font-family: var(--mono); font-weight: 700; }
+
+.slot-status { min-height: 1.2em; color: var(--dim); font-size: 0.82rem; }
+
+.slot-status.error, #actions-status.error { color: var(--tx); }
+
+/* Pending until the server's ack: dashed accent outline, dim text. */
+.pending, .slot-card.pending { outline: 2px dashed var(--accent); outline-offset: 2px; }
+
+.segmented.pending > button, .band-buttons.pending button, button.pending, input.pending { color: var(--dim); }
+
+/* Touch numeric pad for the frequency fields (coarse pointers only). */
+.freq-pad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+  max-width: 20rem;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.freq-pad button { min-height: 3rem; font-family: var(--mono); font-size: 1.1rem; font-weight: 700; touch-action: manipulation; }
+
+.freq-pad-enter { grid-column: 1 / -1; border-color: var(--accent); color: var(--accent); }
+
+/* ---- Action row ---------------------------------------------------------------------------------------------- */
+
+/* Four columns on a desktop (two even rows of four), two on a phone. */
+.action-buttons { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 45%), 1fr)); gap: 0.4rem; }
+
+.action-button { display: grid; gap: 0.05rem; align-content: center; min-height: 3rem; text-align: center; }
+
+.action-label { font-weight: 600; }
+
+.action-state { min-height: 1em; color: var(--dim); font-family: var(--mono); font-size: 0.7rem; }
+
+.action-button[aria-pressed="true"], .action-button.expanded { border-color: var(--accent); background: rgb(63 193 176 / 16%); }
+
+.action-button[aria-pressed="true"] .action-state, .action-button.expanded .action-state { color: var(--accent); }
+
+/* ---- Radio screen view (menu mode): the mirrored LCD and the keypad side by side ------------------------------ */
+
+.menu-mode { border-color: var(--accent); }
+
+.menu-mode-head { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; }
+
+.menu-mode-head .help { flex: 1 1 12rem; }
+
+#menu-mode-done { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+.menu-mode-grid { display: grid; gap: 0.75rem; align-items: start; }
+
+.menu-mode-grid > .panel { padding: 0; border: 0; background: transparent; }
+
+@media (min-width: 60rem) {
+  .menu-mode-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 }
 
 .lcd-frame { position: relative; }
@@ -410,6 +729,9 @@ input[type="range"] { accent-color: var(--accent); }
 
 .indicators li.indicator-warning { border-color: var(--tx); color: var(--tx); }
 
+/* The line under the display keeps its height when the last indicator goes away (no jump of the panel). */
+.panel-display .indicators { min-height: 1.45rem; }
+
 /* Meters: flat bars on an inset trough; the bar gradient is sized to the trough (container units). */
 .smeter, .meter {
   position: relative;
@@ -451,10 +773,11 @@ input[type="range"] { accent-color: var(--accent); }
   .smeter-bar, .meter-bar, .mini-bar { transition: width 80ms linear; }
 }
 
-/* Keypad in the radio's layout: side keys on the left, MENU/arrows/EXIT row, then the 3-column digit block. */
-.keypad { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.5rem; }
+/* Keypad: MENU/arrows/EXIT row, the 3-column digit block, then the two side keys as a row (no empty cells, and the
+   navigation row gets the full width). */
+.keypad { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
 
-.keypad-side { display: grid; grid-auto-rows: 3rem; gap: 0.5rem; align-content: start; }
+.keypad-side { order: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
 
 .keypad-main { display: grid; gap: 0.5rem; }
 
@@ -503,12 +826,14 @@ input[type="range"] { accent-color: var(--accent); }
 
 .ptt.keyed { border-color: var(--tx); background: var(--tx); color: var(--bg); }
 
+/* A lamp, not a button: no border until it lights. */
 .on-air {
   display: grid;
   place-items: center;
   padding: 0 0.7rem;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--radius);
+  background: var(--inset);
   color: var(--dim);
   font-family: var(--mono);
   font-size: 0.75rem;
@@ -518,7 +843,13 @@ input[type="range"] { accent-color: var(--accent); }
 
 .on-air.on { border-color: var(--tx); background: var(--tx); color: var(--bg); }
 
+/* The feedback line right under PTT keeps its height, so a refusal or "Transmitting." does not move the panel. */
 .tx-state { min-height: 1.4em; font-weight: 600; }
+
+/* Empty: no blank line between PTT and its help (a text only moves the help, never the PTT button). */
+.tx-state:empty { min-height: 0; }
+
+.tx-frequency { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; }
 
 .mic-summary { display: grid; gap: 0.4rem; justify-items: stretch; }
 
@@ -533,9 +864,12 @@ input[type="range"] { accent-color: var(--accent); }
 
 /* ---- AIOC tab ------------------------------------------------------------------------------------------------ */
 
-.aioc-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 0.75rem; }
+/* Columns instead of a grid: the tall PTT source boxes and the short fields flow without empty blocks beside them. */
+.aioc-fields { columns: 18rem; column-gap: 0.75rem; }
 
-.aioc-field { display: grid; gap: 0.25rem; align-content: start; }
+.aioc-field { display: grid; gap: 0.25rem; align-content: start; margin-bottom: 0.75rem; break-inside: avoid; }
+
+.aioc-field label.refused { color: var(--dim); text-decoration: line-through; }
 
 .aioc-field fieldset {
   display: flex;
@@ -556,8 +890,15 @@ input[type="range"] { accent-color: var(--accent); }
 
 .aioc-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
+dialog h2 { margin-bottom: 0.5rem; font-size: 1rem; }
+
+dialog p, dialog ul { margin: 0 0 0.6rem; }
+
+/* Dialog buttons on the right, the confirming one last. */
+dialog .memory-actions, dialog .aioc-actions { justify-content: flex-end; }
+
 dialog {
-  max-width: 40rem;
+  max-width: min(40rem, calc(100vw - 1.5rem));
   border: 1px solid var(--line);
   border-top: 3px solid var(--accent);
   border-radius: var(--radius);
@@ -599,6 +940,27 @@ dialog::backdrop { background: rgb(0 0 0 / 60%); }
 button.write, button.danger, #memory-confirm-ok { border-color: var(--tx); color: var(--text); }
 #memory-confirm-ok:not(:disabled) { background: var(--tx); color: var(--bg); font-weight: 600; }
 button.write:hover:not(:disabled), button.danger:hover:not(:disabled) { border-color: var(--tx); background: rgb(240 85 74 / 14%); }
+/* A disabled write button does not look armed. */
+button.write:disabled, button.danger:disabled { border-color: var(--line); }
+
+/* File inputs: the picker button in the console's button style. */
+input[type="file"] { color: var(--dim); font-size: 0.85rem; }
+input[type="file"]::file-selector-button {
+  min-height: 2.25rem;
+  margin-right: 0.6rem;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+input[type="file"]:disabled::file-selector-button { cursor: not-allowed; opacity: 0.5; }
+
+/* Empty info lines take no room; long help lines stay readable on wide windows. */
+#memory-backup-info:empty, #memory-same-radio:empty { display: none; }
+.view-radio .help, .view-memory .help, .aioc-view .help { max-width: 110ch; }
 
 .memory-confirm { border-top-color: var(--tx); }
 .memory-confirm h2 { margin-bottom: 0.5rem; font-size: 1rem; }
@@ -608,22 +970,159 @@ button.write:hover:not(:disabled), button.danger:hover:not(:disabled) { border-c
 .problems { margin: 0; padding-left: 1.2rem; color: var(--tx); }
 .problems:empty { display: none; }
 
-.settings-form { display: grid; gap: 0.75rem; }
+/* The settings list: groups side by side when there is room for two, one setting per row, the control column fixed. */
+.settings-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 34rem), 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+
+/* Radio settings: the groups flow in two columns (no empty block below a short group); one column on narrow windows. */
+#settings-form { display: block; columns: 2 34rem; column-gap: 0.75rem; }
+#settings-form > .settings-group { margin-bottom: 0.75rem; break-inside: avoid; }
 
 .settings-group {
+  min-width: 0;
   margin: 0;
-  padding: 0.6rem 0.75rem 0.75rem;
+  padding: 0.5rem 0.75rem 0.6rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
 
-.settings-group legend, .channel-edit legend, .channel-bulk legend { padding: 0 0.3rem; color: var(--accent); font-weight: 600; }
+.settings-group-title { margin: 0 0 0.2rem; color: var(--accent); font-size: 0.95rem; font-weight: 600; }
+
+.setting-list { display: grid; }
+
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--setting-control, 15rem);
+  gap: 0.3rem 0.9rem;
+  align-items: start;
+  min-height: 3rem;
+  padding: 0.45rem 0.4rem 0.45rem 0.6rem;
+  border-top: 1px solid var(--line);
+  border-left: 3px solid transparent;
+}
+
+.setting-list > .setting-row:first-child { border-top-color: transparent; }
+
+.setting-text { display: grid; gap: 0.15rem; min-width: 0; }
+
+/* The label line is as tall as the control, so label and control sit on one line. */
+.setting-head { display: flex; flex-wrap: wrap; gap: 0.2rem 0.5rem; align-items: center; min-height: 2.25rem; }
+
+.setting-label { overflow-wrap: anywhere; }
+
+.setting-text small { display: block; color: var(--dim); font-size: 0.8rem; line-height: 1.35; }
+.setting-text small.invalid-note, .scanlist-cell small.invalid-note { color: var(--info); }
+
+.setting-control { display: flex; align-items: center; min-width: 0; min-height: 2.25rem; }
+
+.setting-control select, .setting-control input[type="text"], .setting-control input[type="number"],
+.scanlist-cell select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* On/off settings: a switch (track + knob) with its On/Off text. */
+.switch-wrap { display: inline-flex; gap: 0.5rem; align-items: center; }
+
+.switch-input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 2.6rem;
+  height: 1.4rem;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  background: var(--inset);
+  cursor: pointer;
+}
+
+.switch-input::before {
+  content: "";
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  background: var(--dim);
+}
+
+.switch-input:checked { border-color: var(--accent); background: var(--accent); }
+.switch-input:checked::before { left: calc(100% - 1.1rem); background: var(--bg); }
+.switch-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .switch-input::before { transition: left 0.12s ease; }
+}
+
+.switch-state { min-width: 2rem; color: var(--dim); font-size: 0.85rem; pointer-events: none; }
+.switch-input:checked + .switch-state { color: var(--text); }
+
+/* Read-only: a lock and the plain value, no form control. */
+.readonly-value { display: inline-flex; gap: 0.4rem; align-items: center; min-width: 0; max-width: 100%; color: var(--dim); }
+.readonly-value .lock { flex: none; font-size: 0.8rem; filter: grayscale(1); opacity: 0.75; }
+.readonly-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 0.85rem; }
+
+/* A changed value: accent edge and a "changed" text badge (not colour alone). */
+.setting-row.dirty { border-left-color: var(--accent); background: rgb(63 193 176 / 6%); }
+
+.changed-badge {
+  padding: 0 0.35rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  color: var(--accent);
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* A read-only reason several settings of a group share, printed once. */
+.group-notes { display: grid; gap: 0.25rem; margin-top: 0.35rem; padding-top: 0.4rem; border-top: 1px dashed var(--line); }
+.group-note { color: var(--dim); font-size: 0.8rem; }
+.note-number { color: var(--text); font-weight: 600; }
+
+/* Scan lists (Memory tab): SList on its own line, then one table row per list. */
+.scanlist-group { max-width: 60rem; }
+
+.scanlist-wrap { overflow-x: auto; margin-top: 0.4rem; }
+
+.scanlist-table { width: 100%; border-collapse: collapse; }
+
+.scanlist-table th, .scanlist-table td {
+  padding: 0.4rem 0.6rem;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.scanlist-table thead th { border-top: 0; color: var(--dim); font-size: 0.78rem; font-weight: 600; }
+.scanlist-table tbody th { font-weight: 600; white-space: nowrap; }
+.scanlist-table td.scanlist-cell { box-shadow: inset 3px 0 0 transparent; }
+.scanlist-table td.scanlist-cell.dirty { box-shadow: inset 3px 0 0 var(--accent); background: rgb(63 193 176 / 6%); }
+.scanlist-cell-body { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; align-items: center; min-width: 0; }
+.scanlist-cell-body select { flex: 1 1 9rem; }
+.scanlist-cell-body small { flex-basis: 100%; color: var(--dim); font-size: 0.8rem; }
+.scanlist-count { font-family: var(--mono); }
+
+.channel-edit legend, .channel-bulk legend { padding: 0 0.3rem; color: var(--accent); font-weight: 600; }
 
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.6rem 0.9rem; }
 
 .setting-field { display: grid; gap: 0.2rem; align-content: start; padding-left: 0.5rem; border-left: 3px solid transparent; }
 
 .setting-field.dirty { border-left-color: var(--accent); }
+
+/* A checkbox field of the channel editors sits on the control line of its row (below where the other labels are). */
+.setting-field.toggle-field > label.check { min-height: 2.25rem; margin-top: calc(1.4em + 0.2rem); }
 .setting-field.dirty input, .setting-field.dirty select { outline: 1px solid var(--accent); }
 
 .setting-field.readonly label { color: var(--dim); }
@@ -639,6 +1138,7 @@ button.write:hover:not(:disabled), button.danger:hover:not(:disabled) { border-c
   color: var(--ok);
   font-family: var(--mono);
   font-size: 0.75rem;
+  white-space: nowrap;
 }
 
 .bulk-apply { color: var(--dim); font-size: 0.8rem; }
@@ -652,7 +1152,7 @@ button.write:hover:not(:disabled), button.danger:hover:not(:disabled) { border-c
   border-radius: var(--radius);
 }
 
-.channels-wrap { max-height: 60vh; }
+.channels-wrap { max-height: min(60vh, 36rem); }
 
 .channels-table tbody tr { cursor: pointer; }
 .channels-table tbody tr.selected { background: rgb(63 193 176 / 14%); }
@@ -667,10 +1167,14 @@ button.write:hover:not(:disabled), button.danger:hover:not(:disabled) { border-c
 
 .log-tools { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 
-.log-tools input[type="search"] { min-width: 14rem; }
+.log-tools input[type="search"] { width: min(14rem, 60vw); }
 
+/* A label stays with its control when the tools wrap. */
+.tool-pair { display: inline-flex; flex: none; flex-wrap: nowrap; gap: 0.5rem; align-items: center; max-width: 100%; }
+
+/* Tables scroll inside their frame (headers sticky); never taller than about 40 rows. */
 .table-wrap {
-  max-height: calc(100vh - 16rem);
+  max-height: min(calc(100vh - 16rem), 36rem);
   overflow: auto;
   border: 1px solid var(--line);
 }
@@ -691,7 +1195,7 @@ button.write:hover:not(:disabled), button.danger:hover:not(:disabled) { border-c
 
 .log-table td { padding: 0.3rem 0.6rem; vertical-align: top; white-space: nowrap; }
 
-.log-table td:last-child { white-space: normal; }
+.log-table td:last-child { min-width: 16rem; white-space: normal; }
 
 .log-table tbody tr:nth-child(even) { background: var(--inset); }
 
@@ -708,19 +1212,41 @@ button.write:hover:not(:disabled), button.danger:hover:not(:disabled) { border-c
   flex-wrap: wrap;
   gap: 0.25rem 1.5rem;
   min-height: 1.8rem;
-  padding: 0.3rem 0.75rem;
+  padding-block: 0.3rem;
   border-top: 1px solid var(--line);
   background: var(--panel);
   color: var(--dim);
   font-size: 0.8rem;
 }
 
+.battery-status { color: var(--text); font-family: var(--mono); }
+
 /* ---- Narrow screens ------------------------------------------------------------------------------------------ */
 
 @media (max-width: 40rem) {
-  .radio-name { display: none; }
+  /* The top bar scrolls away on a phone (it would take a quarter of the screen); the TX notice stays on screen. */
+  .topbar { position: relative; }
+  .tx-notice { position: fixed; top: 0.4rem; inset-inline: 0.4rem; }
   .topbar-status { margin-left: 0; }
+  /* The level meters are in the slot cards and the transmit panel. */
+  .topbar .mini { display: none; }
+  .topbar-status { gap: 0.4rem; }
+  /* Radio screen view: title and Done on one line, the status text below. */
+  #menu-mode-done { order: 2; margin-left: auto; }
+  .menu-mode-head .help { order: 3; flex-basis: 100%; }
+  .topbar-status > button { min-height: 2.25rem; padding: 0.2rem 0.5rem; font-size: 0.9rem; }
   .menu:last-child .menu-panel { left: 0; right: auto; }
-  .keypad { grid-template-columns: 1fr; }
-  .keypad-side { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: auto; }
+  /* The tabs stay on one line and scroll sideways if needed. */
+  .tabs { overflow-x: auto; scrollbar-width: none; }
+  .tab { flex: none; padding-inline: 0.45rem; font-size: 0.92rem; white-space: nowrap; }
+  /* Settings list: the control goes below the text. */
+  .setting-row { grid-template-columns: minmax(0, 1fr); }
+  .setting-head { min-height: 0; }
+  /* Scan lists: one block per list, each cell with its column title in front. */
+  .scanlist-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .scanlist-table, .scanlist-table tbody, .scanlist-table tr, .scanlist-table th, .scanlist-table td { display: block; }
+  .scanlist-table tbody tr { padding: 0.3rem 0; border-top: 1px solid var(--line); }
+  .scanlist-table th, .scanlist-table td { border-top: 0; padding: 0.2rem 0.4rem; }
+  .scanlist-table td { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0.5rem; align-items: center; }
+  .scanlist-table td::before { content: attr(data-label); color: var(--dim); font-size: 0.8rem; }
 }

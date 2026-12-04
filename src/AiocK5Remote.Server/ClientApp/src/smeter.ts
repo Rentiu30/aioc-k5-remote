@@ -17,10 +17,12 @@ export interface SMeterReading {
 /** Units at full scale: S9 plus four 10 dB steps. */
 export const FULL_SCALE_UNITS = 13;
 
-export function smeter(level: number, over: number): SMeterReading {
+/** The label is "S8", or "-78 dBm S8" when the radio's dBm reading is known. */
+export function smeter(level: number, over: number, dbm: number | null = null): SMeterReading {
   const s = Math.max(0, Math.min(9, Math.round(level)));
   const extra = Math.max(0, Math.round(over));
   const fraction = Math.max(0, Math.min(1, (s + extra) / FULL_SCALE_UNITS));
-  const label = extra > 0 ? `S9+${extra * 10}` : `S${s}`;
+  const units = extra > 0 ? `S9+${extra * 10}` : `S${s}`;
+  const label = dbm === null || !Number.isFinite(dbm) ? units : `${Math.round(dbm)} dBm ${units}`;
   return { fraction, label };
 }

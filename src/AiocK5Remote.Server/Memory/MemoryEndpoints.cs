@@ -50,6 +50,7 @@ internal static class MemoryEndpoints
         app.MapGet("/api/memory/backups", (RadioMemoryService memory) =>
             Json(memory.Backups().Select(RadioMemoryService.ToDto).ToList(), MemoryJsonContext.Default.ListMemoryBackupDto));
         app.MapGet("/api/memory/backups/{id}", Download);
+        app.MapPost("/api/memory/backups/{id}/delete", DeleteBackupAsync);
         app.MapPost("/api/memory/power-cycle-ack", PowerCycleAckAsync);
         app.MapGet("/api/memory/settings", (RadioMemoryService memory) => Run(() => Json(memory.Settings(), MemoryJsonContext.Default.MemorySettingsDto)));
         app.MapPost("/api/memory/settings/preview", SettingsPreviewAsync);
@@ -78,6 +79,25 @@ internal static class MemoryEndpoints
         {
             var info = await memory.BackupAsync(User(context), Holder(context, request!.ConnectionId), CancellationToken.None).ConfigureAwait(false);
             return Json(new MemoryBackupResultDto(RadioMemoryService.ToDto(info), memory.Status()), MemoryJsonContext.Default.MemoryBackupResultDto);
+        }
+        catch (MemoryException ex)
+        {
+            return Error(ex);
+        }
+    }
+
+    private static async Task<IResult> DeleteBackupAsync(string id, HttpContext context, RadioMemoryService memory)
+    {
+        var (request, error) = await ReadAsync(context, MemoryJsonContext.Default.MemoryBackupRequest).ConfigureAwait(false);
+        if (error is not null)
+        {
+            return error;
+        }
+
+        try
+        {
+            memory.DeleteBackup(id, User(context), Holder(context, request!.ConnectionId));
+            return Json(memory.Status(), MemoryJsonContext.Default.MemoryStatusDto);
         }
         catch (MemoryException ex)
         {

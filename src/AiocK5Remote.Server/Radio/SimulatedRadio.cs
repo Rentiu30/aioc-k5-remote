@@ -19,12 +19,21 @@ internal sealed class SimulatedRadioOptions
     /// <see cref="QuanshengEepromFixture.CreateImage"/> as EEPROM and the model defaults otherwise.
     /// </summary>
     public QuanshengSimulatorOptions? Firmware { get; init; }
+
+    /// <summary>
+    /// Gets whether the firmware model runs its interactive main screen
+    /// (<see cref="QuanshengSimulatorOptions.InteractiveMainScreen"/>): both slots from the EEPROM image, reacting to the
+    /// keys; the timers then send the interactive status bar and screen instead of the scripted home screen.
+    /// <see langword="null"/> (the default) keeps the value of <see cref="Firmware"/>, or off without it.
+    /// </summary>
+    public bool? InteractiveMainScreen { get; init; }
 }
 
 /// <summary>
 /// The development and test radio: a <see cref="QuanshengFirmwareModel"/> served over a fresh
 /// <see cref="LoopbackTransport"/> pair per connect. It has no RF path. While a link is open a timer emits a status bar
-/// (RX flag, 8.40 V) and the home screen periodically.
+/// (RX flag, or TX flag while transmitting, 8.40 V) and the home screen periodically (not once a test showed a main VFO);
+/// with <see cref="SimulatedRadioOptions.InteractiveMainScreen"/> they send the interactive status bar and screen instead.
 /// </summary>
 internal sealed class SimulatedRadio : IAsyncDisposable
 {
@@ -43,10 +52,15 @@ internal sealed class SimulatedRadio : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(time);
         _options = options ?? new SimulatedRadioOptions();
-        Model = new QuanshengFirmwareModel(
-            _options.Firmware ?? new QuanshengSimulatorOptions { EepromImage = QuanshengEepromFixture.CreateImage() });
-        _statusTimer = time.CreateTimer(_ => Emit(m => m.EmitStatusBar(2, 0, 0, 840)), null, _options.StatusBarInterval, _options.StatusBarInterval);
-        _homeTimer = time.CreateTimer(_ => Emit(m => m.EmitHomeScreen()), null, _options.HomeScreenInterval, _options.HomeScreenInterval);
+        var firmware = _options.Firmware ?? new QuanshengSimulatorOptions { EepromImage = QuanshengEepromFixture.CreateImage() };
+        if (_options.InteractiveMainScreen is { } interactive)
+        {
+            firmware = firmware with { InteractiveMainScreen = interactive };
+        }
+
+        Model = new QuanshengFirmwareModel(firmware);
+        _statusTimer = time.CreateTimer(_ => Emit(StatusBar), null, _options.StatusBarInterval, _options.StatusBarInterval);
+        _homeTimer = time.CreateTimer(_ => Emit(HomeScreen), null, _options.HomeScreenInterval, _options.HomeScreenInterval);
     }
 
     /// <summary>Gets the firmware model. Access it only through <see cref="Host"/> while a link is open.</summary>
@@ -118,6 +132,16 @@ internal sealed class SimulatedRadio : IAsyncDisposable
 
         _stop.Dispose();
     }
+
+    private static byte[] StatusBar(QuanshengFirmwareModel m) =>
+        m.InteractiveScreen is not null
+            ? m.EmitInteractiveStatusBar(840)
+            : m.EmitStatusBar(m.IsTransmitting ? (byte)1 : (byte)2, 0, 0, 840);
+
+    private static byte[] HomeScreen(QuanshengFirmwareModel m) =>
+        m.InteractiveScreen is not null ? m.EmitInteractiveScreen()
+        : m.MainVfo is null ? m.EmitHomeScreen()
+        : [];
 
     private void Emit(Func<QuanshengFirmwareModel, byte[]> emit)
     {

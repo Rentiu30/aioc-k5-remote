@@ -42,7 +42,7 @@ namespace AiocK5Remote.Radios.Quansheng.Mirror;
 /// XVFO, spectrum, register or GPIO commands. Exceptions thrown by event handlers are ignored.
 /// </para>
 /// </remarks>
-public sealed class QuanshengMirrorDriver : IRadioDriver, IDisplayMirror, IKeypad, ITxFrequencySource, IRadioFunctions
+public sealed partial class QuanshengMirrorDriver : IRadioDriver, IDisplayMirror, IKeypad, ITxFrequencySource, IRadioFunctions
 {
     /// <summary>The driver identifier.</summary>
     public const string Id = "quansheng.uvk5-dock";
@@ -78,10 +78,14 @@ public sealed class QuanshengMirrorDriver : IRadioDriver, IDisplayMirror, IKeypa
     private Task? _supervisor;
     private CancellationTokenSource? _stop;
     private ITimer? _watchdog;
+    // One-shot: closes a full redraw once the UI stream has been quiet for FrameQuietTime.
+    private ITimer? _frameTimer;
     private TaskCompletionSource? _connected;
     private Exception? _lastError;
     private bool _keyHeld;
     private bool _disposed;
+    private long _pttPressMark;
+    private bool _pttPressed;
 
     /// <summary>Create a driver.</summary>
     /// <param name="transportFactory">
@@ -171,17 +175,92 @@ public sealed class QuanshengMirrorDriver : IRadioDriver, IDisplayMirror, IKeypa
     public IReadOnlyList<string> KeyIds => QuanshengKeyMap.KeyIds;
 
     /// <summary>
-    /// Gets the frequency of the active VFO as shown on the mirrored display (see
-    /// <see cref="QuanshengLcdModel.ActiveFrequencyHz"/>), or <see langword="null"/> when the radio is not connected,
-    /// the UI stream is not active, or the display does not show a VFO frequency.
+    /// Gets the frequency the radio would transmit on, as shown on the mirrored display (see
+    /// <see cref="QuanshengLcdModel.ActiveVfo"/>), or <see langword="null"/> when the radio is not connected, the UI
+    /// stream is not active, or the display does not show it.
     /// </summary>
+    /// <remarks>
+    /// A VFO gives its displayed frequency. A memory channel gives its displayed frequency only while the radio shows
+    /// that it transmits (the display then shows the TX frequency, <c>ui/main.c:533-536</c>); before TX the displayed
+    /// value is the RX frequency, so the value is <see langword="null"/>.
+    /// </remarks>
     public long? TxFrequencyHz
     {
         get
         {
             lock (_gate)
             {
-                return _connection == RadioConnectionState.Connected && _uiActive ? _lcd.ActiveFrequencyHz : null;
+                if (_connection != RadioConnectionState.Connected || !_uiActive || _lcd.ActiveVfo is not { } vfo)
+                {
+                    return null;
+                }
+
+                return vfo.IsMemoryChannel ? (vfo.Transmitting ? vfo.FrequencyHz : null) : vfo.FrequencyHz;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the structured readout of the main VFO (see <see cref="QuanshengLcdModel.ActiveVfo"/>), or
+    /// <see langword="null"/> when the radio is not connected, the UI stream is not active, or there is no main VFO.
+    /// </summary>
+    public QuanshengVfoReadout? ActiveVfo
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _connection == RadioConnectionState.Connected && _uiActive ? _lcd.ActiveVfo : null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the structured readout of the whole display (see <see cref="QuanshengLcdModel.Screen"/>): the screen kind,
+    /// both VFO slots and the status-bar flags; <see langword="null"/> when the radio is not connected or the UI stream is
+    /// not active.
+    /// </summary>
+    public QuanshengMainScreen? MainScreen
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _connection == RadioConnectionState.Connected && _uiActive ? _lcd.Screen : null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the display readout to show to a viewer (see <see cref="QuanshengLcdModel.FrameScreen"/>): like
+    /// <see cref="MainScreen"/>, but a redraw in progress is not shown until it is complete, so the page never sees one
+    /// slot missing or the main screen briefly turning into another screen (for example on every scan step).
+    /// <see langword="null"/> when the radio is not connected or the UI stream is not active.
+    /// </summary>
+    public QuanshengMainScreen? DisplayedScreen
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _connection == RadioConnectionState.Connected && _uiActive ? _lcd.FrameScreen : null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets what the display showed since the last PTT key frame (see <see cref="QuanshengLcdModel.TxIndicationSince"/>),
+    /// or <see langword="null"/> when the radio is not connected or no PTT key was sent on this driver.
+    /// </summary>
+    public QuanshengTxIndication? TxIndicationSinceLastPress
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _connection == RadioConnectionState.Connected && _pttPressed
+                    ? _lcd.TxIndicationSince(_pttPressMark)
+                    : null;
             }
         }
     }
@@ -347,6 +426,16 @@ public sealed class QuanshengMirrorDriver : IRadioDriver, IDisplayMirror, IKeypa
         stop.Dispose();
         connected?.TrySetCanceled(CancellationToken.None);
         Update(() => SetConnectionLocked(RadioConnectionState.Disconnected));
+
+        // No element arrives any more (the supervisor stopped): the frame timer is not needed until the next connect.
+        ITimer? frameTimer;
+        lock (_gate)
+        {
+            frameTimer = _frameTimer;
+            _frameTimer = null;
+        }
+
+        frameTimer?.Dispose();
     }
 
     /// <inheritdoc />
@@ -442,6 +531,7 @@ public sealed class QuanshengMirrorDriver : IRadioDriver, IDisplayMirror, IKeypa
 
         EnsureConnected();
         await _macroLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        RaiseControlRunningChanged();
         try
         {
             for (int i = 0; i < macro.Steps.Count; i++)
@@ -486,6 +576,7 @@ public sealed class QuanshengMirrorDriver : IRadioDriver, IDisplayMirror, IKeypa
         finally
         {
             _macroLock.Release();
+            RaiseControlRunningChanged();
         }
     }
 
@@ -526,6 +617,19 @@ public sealed class QuanshengMirrorDriver : IRadioDriver, IDisplayMirror, IKeypa
 
             _eepromSlot = new EepromReplySlot(kind, offset, size);
             return _eepromSlot;
+        }
+    }
+
+    /// <summary>
+    /// Mark the display element count just before a PTT key frame is written, so
+    /// <see cref="TxIndicationSinceLastPress"/> reports only what the radio showed in answer to it.
+    /// </summary>
+    internal void MarkPttPress()
+    {
+        lock (_gate)
+        {
+            _pttPressMark = _lcd.ElementCount;
+            _pttPressed = true;
         }
     }
 
@@ -861,6 +965,29 @@ public sealed class QuanshengMirrorDriver : IRadioDriver, IDisplayMirror, IKeypa
         }
     }
 
+    /// <summary>The UI stream went quiet: the redraw in progress is complete, publish it.</summary>
+    private void OnFrameQuiet()
+    {
+        Update(() =>
+        {
+            if (!_lcd.FrameOpen)
+            {
+                return false;
+            }
+
+            // An element that raced with the timer re-armed it: wait for the rest of the quiet time.
+            var remaining = _options.FrameQuietTime - (_time.GetUtcNow() - _lastUiAt);
+            if (remaining > TimeSpan.Zero)
+            {
+                _frameTimer?.Change(remaining, Timeout.InfiniteTimeSpan);
+                return false;
+            }
+
+            _lcd.CloseFrame();
+            return true;
+        });
+    }
+
     private void Handle(MirrorLink link, QuanshengInbound inbound)
     {
         switch (inbound)
@@ -878,6 +1005,13 @@ public sealed class QuanshengMirrorDriver : IRadioDriver, IDisplayMirror, IKeypa
                     var type = ui.Element.Type;
                     link.ElementCounts[type] = link.ElementCounts.GetValueOrDefault(type) + 1;
                     bool changed = _lcd.Apply(ui.Element);
+                    if (_lcd.FrameOpen)
+                    {
+                        // Re-armed by every element: it fires once the redraw has stopped.
+                        _frameTimer ??= _time.CreateTimer(_ => OnFrameQuiet(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                        _frameTimer.Change(_options.FrameQuietTime, Timeout.InfiniteTimeSpan);
+                    }
+
                     if (!link.ContentSeen && IsDisplayContent(type))
                     {
                         // Published as MirrorState.DisplayReady.
@@ -1233,7 +1367,7 @@ public sealed class QuanshengMirrorDriver : IRadioDriver, IDisplayMirror, IKeypa
                     _firmware,
                     _warning,
                     _uiActive,
-                    _lcd.Snapshot(),
+                    _lcd.FrameSnapshot(),
                     _lcd.Status,
                     _lcd.Signal,
                     _link is { ContentSeen: true });

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Laurentiu Nitu (YO8CZO)
 
 import { formatFrequency, type Connection, type HelloMessage, type TxState } from './protocol.js';
+import { txErrorText } from './tx-messages.js';
 
 /**
  * Texts for the top bar and its menus: the TX indicator, the arm state, the read-only TX safeguards and the radio
@@ -126,6 +127,32 @@ export function armStateText(hello: HelloMessage | null, tx: TxState | null): st
     return 'TX is disabled on the server.';
   }
   return tx?.armed === true ? 'Armed on this page.' : 'Not armed.';
+}
+
+/**
+ * The reason line of the transmit panel: the server's hello.tx.reason (TX disabled in the configuration, or the hint
+ * to arm), and nothing once TX is enabled and armed on this page, so the arm hint never contradicts the arm state.
+ */
+export function txReasonText(hello: HelloMessage | null, tx: TxState | null): string {
+  if (serverEnabled(hello, tx) && tx?.armed === true) {
+    return '';
+  }
+  return hello?.tx?.reason ?? '';
+}
+
+/**
+ * The transmit panel text while PTT may be pressed and nothing else is to report: "Ready." only for a known TX
+ * frequency in the allowed bands. Otherwise the refusal the server's TX guard would give (frequency-unknown,
+ * outside-band); the guard still decides every press.
+ */
+export function txReadyText(tx: TxState | null): string {
+  if ((tx?.frequencyHz ?? null) === null) {
+    return txErrorText('frequency-unknown') ?? '';
+  }
+  if (tx?.inBand === false) {
+    return txErrorText('outside-band') ?? '';
+  }
+  return 'Ready.';
 }
 
 /** The read-only TX safeguards of the TX menu. */

@@ -29,15 +29,21 @@ export interface FocusTarget {
   readonly tagName?: string;
   readonly type?: string;
   readonly isContentEditable?: boolean;
+  /** The element's data attributes; data-ptt-space (pttSpace) marks a field in which Space stays PTT. */
+  readonly dataset?: { readonly pttSpace?: string };
 }
 
 /**
  * Whether Space on the focused element types text, so it must stay text and is not PTT: text-like inputs, textareas
  * and editable content. Checkboxes (Arm TX), sliders (mic gain), selects (mic device) and buttons are not text entry;
- * Space keys PTT there and never toggles, opens or activates them.
+ * Space keys PTT there and never toggles, opens or activates them. A field marked data-ptt-space (the frequency fields
+ * of the slot cards, which take no spaces) is not text entry either: Space is PTT there too.
  */
 export function isTextEntry(target: FocusTarget | null | undefined): boolean {
   if (target === null || target === undefined) {
+    return false;
+  }
+  if (target.dataset?.pttSpace !== undefined) {
     return false;
   }
   if (target.isContentEditable === true) {

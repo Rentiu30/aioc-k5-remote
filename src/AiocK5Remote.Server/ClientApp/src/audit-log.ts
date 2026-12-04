@@ -108,11 +108,15 @@ export class AuditLogView {
       if (tone !== '') {
         tr.className = `log-${tone}`;
       }
-      for (const cell of tableRow(entry)) {
+      const cells = tableRow(entry);
+      cells.forEach((cell, index) => {
         const td = document.createElement('td');
         td.textContent = cell;
+        if (AUDIT_COLUMNS[index] === 'Operator' && entry.holderId != null && entry.holderId !== cell) {
+          td.title = entry.holderId; // The full id; the cell shows it shortened.
+        }
         tr.append(td);
-      }
+      });
       return tr;
     }));
     this.status.textContent = logSummary(this.shown.length, this.log);

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Laurentiu Nitu (YO8CZO)
 
 using System.Buffers.Binary;
+using AiocK5Remote.Radios.Quansheng.Mirror;
 
 namespace AiocK5Remote.Radios.Quansheng.Eeprom;
 
@@ -23,6 +24,9 @@ public static class QuanshengChannelCodec
     public const uint OffsetFallback10Hz = OffsetLimit10Hz / 100;
 
     private const int HighestValidBand = 6; // BAND7_470MHz
+
+    /// <summary>First VFO record (band 0, VFO A), <c>radio.c:208</c>.</summary>
+    private const int VfoDataStart = 0x0C80;
 
     /// <summary>Decode every memory channel.</summary>
     /// <param name="image">The 8 KiB EEPROM image.</param>
@@ -58,8 +62,55 @@ public static class QuanshengChannelCodec
             return QuanshengChannel.Empty(number);
         }
 
-        var d = image.Slice(DataOffset(number), QuanshengEepromMap.ChannelDataSize);
+        var record = DecodeRecord(image.Slice(DataOffset(number), QuanshengEepromMap.ChannelDataSize), attrBand, vfo: false);
+        return record with
+        {
+            Number = number,
+            Name = DecodeName(image.Slice(NameOffset(number), QuanshengEepromMap.ChannelNameLength)),
 
+            // radio.c:381 and misc.h:183-192: compander bits 4-5, scan list 2 bit 6, scan list 1 bit 7.
+            Compander = (QuanshengCompander)((attr >> 4) & 0x03),
+            ScanList2 = (attr & 0x40) != 0,
+            ScanList1 = (attr & 0x80) != 0,
+        };
+    }
+
+    /// <summary>
+    /// Decode the frequency-mode (VFO) record of one band and one VFO slot: the 16 bytes at
+    /// <c>0x0C80 + band * 32 + vfo * 16</c> (<c>radio.c:206-208</c>, <c>settings.c:600-604</c>), with the channel record
+    /// decoder and the fallbacks of <c>RADIO_ConfigureChannel</c> (<c>radio.c:217-349</c>).
+    /// </summary>
+    /// <param name="image">The 8 KiB EEPROM image.</param>
+    /// <param name="band">Band index 0..6 (<c>F1</c>..<c>F7</c> on the display).</param>
+    /// <param name="vfo">VFO slot 0 (A) or 1 (B).</param>
+    /// <returns>
+    /// The record as a channel: <see cref="QuanshengChannel.Number"/> is the firmware channel index of the band's VFO
+    /// (<c>FREQ_CHANNEL_FIRST + band</c> = 200 + band); no name, no compander, no scan lists. An erased frequency reads
+    /// as the lower limit of the band; like the firmware, a frequency inside its band is rounded to the record's step and
+    /// so is the offset (<c>radio.c:338-348</c>).
+    /// </returns>
+    /// <exception cref="ArgumentException">The image is not 8 KiB.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="band"/> is outside 0..6 or <paramref name="vfo"/> outside 0..1.</exception>
+    public static QuanshengChannel DecodeVfo(ReadOnlySpan<byte> image, int band, int vfo)
+    {
+        CheckImage(image.Length);
+        ArgumentOutOfRangeException.ThrowIfNegative(band);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(band, HighestValidBand);
+        ArgumentOutOfRangeException.ThrowIfNegative(vfo);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(vfo, 1);
+        var record = DecodeRecord(image.Slice(VfoDataOffset(band, vfo), QuanshengEepromMap.ChannelDataSize), band, vfo: true);
+        return record with { Number = QuanshengEepromMap.ChannelCount + band };
+    }
+
+    /// <summary>Offset of the 16-byte VFO record of a band and VFO slot (<c>radio.c:206-208</c>, <c>settings.c:600-604</c>).</summary>
+    /// <param name="band">Band index 0..6.</param>
+    /// <param name="vfo">VFO slot 0 (A) or 1 (B).</param>
+    /// <returns>The EEPROM offset.</returns>
+    public static int VfoDataOffset(int band, int vfo) => VfoDataStart + (band * 32) + (vfo * QuanshengEepromMap.ChannelDataSize);
+
+    /// <summary>The 16-byte record decoder shared by memory channels and VFO records (<c>radio.c:217-349</c>).</summary>
+    private static QuanshengChannel DecodeRecord(ReadOnlySpan<byte> d, int band, bool vfo)
+    {
         // radio.c:219-226: offset direction above SUB -> OFF; modulation >= MODULATION_UKNOWN -> FM.
         int direction = d[11] & 0x0F;
         if (direction > (int)QuanshengOffsetDirection.Minus)
@@ -121,7 +172,7 @@ public static class QuanshengChannelCodec
         uint frequency = BinaryPrimitives.ReadUInt32LittleEndian(d);
         if (frequency == 0xFFFFFFFF)
         {
-            frequency = QuanshengBands.Lower10Hz[attrBand];
+            frequency = QuanshengBands.Lower10Hz[band];
         }
 
         uint offset = BinaryPrimitives.ReadUInt32LittleEndian(d[4..]);
@@ -130,15 +181,32 @@ public static class QuanshengChannelCodec
             offset = OffsetFallback10Hz;
         }
 
-        // radio.c:338-346: clamp into the band the frequency belongs to (MR channels are not rounded to the step).
-        int band = QuanshengBands.GetBand(frequency);
-        frequency = Math.Clamp(frequency, QuanshengBands.Lower10Hz[band], QuanshengBands.Upper10Hz[band]);
+        // radio.c:338-346: clamp into the band the frequency belongs to; only a VFO is rounded to its step, and so is
+        // its offset (radio.c:347-348). MR channels are not rounded.
+        int frequencyBand = QuanshengBands.GetBand(frequency);
+        uint lower = QuanshengBands.Lower10Hz[frequencyBand];
+        uint upper = QuanshengBands.Upper10Hz[frequencyBand];
+        if (frequency < lower)
+        {
+            frequency = lower;
+        }
+        else if (frequency > upper)
+        {
+            frequency = upper;
+        }
+        else if (vfo)
+        {
+            frequency = QuanshengFrequencyEntry.RoundToStep(frequency, QuanshengChannelOptions.Steps10Hz[step]);
+        }
+
+        if (vfo)
+        {
+            offset = QuanshengFrequencyEntry.RoundToStep(offset, QuanshengChannelOptions.Steps10Hz[step]);
+        }
 
         return new QuanshengChannel
         {
-            Number = number,
             IsEmpty = false,
-            Name = DecodeName(image.Slice(NameOffset(number), QuanshengEepromMap.ChannelNameLength)),
             RxFrequency10Hz = frequency,
             OffsetDirection = (QuanshengOffsetDirection)direction,
             Offset10Hz = offset,
@@ -153,11 +221,6 @@ public static class QuanshengChannelCodec
             DtmfDecode = dtmf,
             StepIndex = step,
             Scrambler = scrambler,
-
-            // radio.c:381 and misc.h:183-192: compander bits 4-5, scan list 2 bit 6, scan list 1 bit 7.
-            Compander = (QuanshengCompander)((attr >> 4) & 0x03),
-            ScanList2 = (attr & 0x40) != 0,
-            ScanList1 = (attr & 0x80) != 0,
         };
     }
 
