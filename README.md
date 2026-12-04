@@ -28,7 +28,6 @@ aioc-k5-remote runs on a Linux machine with the AIOC plugged into USB: a Raspber
 <img width="1360" height="715" alt="image" src="https://github.com/user-attachments/assets/eb375007-38af-4a44-9a2c-5ec33f99d7e7" />
 - **Radio menu**: the mirrored display and keypad.
 <img width="803" height="623" alt="image" src="https://github.com/user-attachments/assets/b394d42a-a830-4a91-891d-721c8e11f969" />
-<img width="800" height="630" alt="image" src="https://github.com/user-attachments/assets/acc5ea68-3d65-4a58-acc6-866ac6547d1d" />
 <img width="1343" height="766" alt="image" src="https://github.com/user-attachments/assets/aaa7a079-1db3-4aa5-a5e2-063afe307a1e" />
 - **Radio memory**: backup, restore and delete.
 <img width="1336" height="336" alt="image" src="https://github.com/user-attachments/assets/05f48231-e149-46fc-aae1-dc53efead217" />
